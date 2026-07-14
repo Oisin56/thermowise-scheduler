@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ThermoWise — Job Scheduler</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --brand:#207034;       /* Thermowise green (site theme colour) */
+    --brand-dark:#174F25;
+    --ink:#1C2A20;
+    --ink-soft:#3A4441;
+    --bg:#EEF2ED;
+    --card:#FFFFFF;
+    --line:#D6DDD4;
+    --hivis:#F5C518;       /* high-vis amber accent */
+    --green:#3CB35C;       /* age: fresh (brighter than brand green) */
+    --orange:#E8871E;
+    --red:#D64545;
+    --blue:#2F6FE4;        /* confirmed */
+    --muted:#6B746F;
+    --disp:'Barlow Semi Condensed','Arial Narrow',sans-serif;
+    --body:'Inter',system-ui,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:14px;line-height:1.45}
+
+  /* ---------- top bar ---------- */
+  header{background:var(--brand);color:#fff;padding:0 16px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:9px;padding:13px 0}
+  .brand .dot{width:12px;height:12px;background:var(--hivis);border-radius:2px;transform:rotate(45deg)}
+  .brand h1{font-family:var(--disp);font-weight:700;font-size:20px;letter-spacing:.04em;text-transform:uppercase}
+  .brand span{color:var(--hivis)}
+  nav{display:flex;gap:2px;margin-left:auto}
+  nav button{background:none;border:none;color:#BFD8C6;font-family:var(--disp);font-size:15px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;padding:16px 14px;cursor:pointer;border-bottom:3px solid transparent}
+  nav button:hover{color:#fff}
+  nav button.active{color:var(--hivis);border-bottom-color:var(--hivis)}
+  nav button .badge{background:var(--hivis);color:var(--ink);border-radius:9px;font-size:11px;padding:1px 7px;margin-left:5px;font-family:var(--body);font-weight:600}
+
+  main{max-width:1080px;margin:0 auto;padding:20px 16px 60px}
+  .view{display:none}.view.active{display:block}
+  h2{font-family:var(--disp);font-size:22px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;margin-bottom:4px}
+  .sub{color:var(--muted);margin-bottom:18px;font-size:13px}
+
+  /* ---------- cards & chips ---------- */
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+  .chip{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600}
+  .chip .sw{width:8px;height:8px;border-radius:50%}
+  .chip.age-green{background:#E3F3E9;color:var(--green)} .chip.age-green .sw{background:var(--green)}
+  .chip.age-orange{background:#FBEEDD;color:var(--orange)} .chip.age-orange .sw{background:var(--orange)}
+  .chip.age-red{background:#F9E4E4;color:var(--red)} .chip.age-red .sw{background:var(--red)}
+  .chip.st{background:#EEF0EC;color:var(--ink-soft)}
+  .chip.st-scheduled{background:#FFF6D6;color:#8A6D00}
+  .chip.st-confirmed{background:#E4ECFC;color:var(--blue)}
+  .chip.st-done{background:#E6E6E6;color:#555}
+
+  button.btn{font-family:var(--disp);font-weight:600;font-size:14px;letter-spacing:.04em;text-transform:uppercase;border:none;border-radius:7px;padding:9px 16px;cursor:pointer}
+  .btn-primary{background:var(--brand);color:#fff}
+  .btn-primary:hover{background:var(--brand-dark)}
+  .btn-ghost{background:none;border:1px solid var(--line);color:var(--ink-soft)}
+  .btn-ghost:hover{border-color:var(--ink-soft)}
+  .btn-blue{background:var(--blue);color:#fff}
+  .btn:disabled{opacity:.45;cursor:default}
+
+  /* ---------- inbox ---------- */
+  .inbox-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  @media(max-width:820px){.inbox-grid{grid-template-columns:1fr}}
+  textarea{width:100%;min-height:170px;border:1px solid var(--line);border-radius:8px;padding:12px;font-family:var(--body);font-size:13px;resize:vertical;background:#FAFBF9}
+  textarea:focus{outline:2px solid var(--hivis)}
+  .draft{border-left:4px solid var(--brand);margin-top:12px}
+  .draft table{width:100%;border-collapse:collapse;margin:8px 0}
+  .draft td{padding:3px 6px;font-size:13px;vertical-align:top}
+  .draft td:first-child{color:var(--muted);width:110px;font-size:12px;text-transform:uppercase;letter-spacing:.03em}
+  .query-item{border-left:4px solid var(--muted);margin-top:10px}
+  .query-item.resolved{opacity:.5;border-left-color:var(--green)}
+  .spin{display:inline-block;width:14px;height:14px;border:2px solid var(--ink);border-top-color:transparent;border-radius:50%;animation:sp 0.8s linear infinite;vertical-align:-2px;margin-right:6px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .samples{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .samples button{font-size:12px;background:#fff;border:1px dashed var(--line);border-radius:6px;padding:5px 10px;cursor:pointer;color:var(--ink-soft)}
+  .samples button:hover{border-color:var(--hivis)}
+
+  /* ---------- jobs list ---------- */
+  .job-row{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--line);background:var(--card);flex-wrap:wrap}
+  .job-row:first-child{border-radius:10px 10px 0 0}.job-row:last-child{border-radius:0 0 10px 10px;border-bottom:none}
+  .job-row .town{font-family:var(--disp);font-weight:700;font-size:16px;min-width:130px}
+  .job-row .meta{color:var(--muted);font-size:12.5px;flex:1;min-width:180px}
+  .job-row .acts{display:flex;gap:6px;margin-left:auto}
+
+  /* ---------- map ---------- */
+  .map-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start}
+  @media(max-width:900px){.map-grid{grid-template-columns:1fr}}
+  .map-wrap{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;position:relative}
+  #iemap{width:100%;height:auto;display:block}
+  .ireland{fill:#F7F8F5;stroke:#B9C0BB;stroke-width:1.5}
+  .pin{cursor:pointer}
+  .pin .ring{fill:none;stroke-width:2.5}
+  .tooltip{position:absolute;background:var(--ink);color:#fff;border-radius:8px;padding:10px 12px;font-size:12.5px;pointer-events:none;opacity:0;transition:opacity .12s;max-width:230px;z-index:5;line-height:1.5}
+  .tooltip b{color:var(--hivis);font-family:var(--disp);font-size:14px;letter-spacing:.03em}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;padding:10px 6px 2px;font-size:12px;color:var(--muted)}
+  .legend span{display:inline-flex;align-items:center;gap:5px}
+  .legend .sw{width:10px;height:10px;border-radius:50%}
+  .legend .rg{width:12px;height:12px;border-radius:50%;border:2.5px solid var(--ink);background:none}
+
+  /* ---------- chat ---------- */
+  .chat{display:flex;flex-direction:column;height:520px}
+  .chat-log{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:4px 2px 10px}
+  .msg{border-radius:10px;padding:9px 12px;font-size:13px;max-width:92%;white-space:pre-wrap}
+  .msg.user{background:var(--ink);color:#fff;align-self:flex-end}
+  .msg.ai{background:#F2F4EF;border:1px solid var(--line);align-self:flex-start}
+  .msg.ai .apply{margin-top:8px}
+  .chat-in{display:flex;gap:8px;margin-top:8px}
+  .chat-in input{flex:1;border:1px solid var(--line);border-radius:7px;padding:9px 11px;font-size:13px}
+  .chat-in input:focus{outline:2px solid var(--hivis)}
+
+  /* ---------- calendar ---------- */
+  .cal-head{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+  .cal-head h3{font-family:var(--disp);font-size:18px;text-transform:uppercase;letter-spacing:.04em}
+  .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+  .cal .dow{font-family:var(--disp);font-weight:600;font-size:12px;text-transform:uppercase;color:var(--muted);text-align:center;padding:4px 0}
+  .cal .day{background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:84px;padding:6px;font-size:12px}
+  .cal .day.other{opacity:.35}
+  .cal .day.today{outline:2px solid var(--hivis)}
+  .cal .dnum{color:var(--muted);font-size:11px;margin-bottom:4px}
+  .cal .ev{border-radius:5px;padding:3px 6px;margin-bottom:4px;font-size:11px;font-weight:600;cursor:default;color:#fff}
+  .ev.scheduled{background:#C99A00}
+  .ev.confirmed{background:var(--blue)}
+  .empty{color:var(--muted);text-align:center;padding:40px 0;font-size:13px}
+
+  /* ---------- job detail panel ---------- */
+  .modal-bg{position:fixed;inset:0;background:rgba(18,30,22,.5);display:none;align-items:center;justify-content:center;z-index:60;padding:16px}
+  .modal-bg.open{display:flex}
+  .modal{background:#fff;border-radius:14px;max-width:460px;width:100%;padding:20px;max-height:88vh;overflow:auto}
+  .modal h3{font-family:var(--disp);font-size:20px;text-transform:uppercase;letter-spacing:.03em;display:flex;align-items:center;gap:10px}
+  .star-btn{background:none;border:1px solid var(--line);border-radius:7px;font-size:18px;line-height:1;padding:5px 9px;cursor:pointer;color:#C6CCC4}
+  .star-btn.on{color:var(--hivis);border-color:var(--hivis)}
+  .modal table{width:100%;border-collapse:collapse;margin:12px 0}
+  .modal td{padding:4px 6px;font-size:13px;vertical-align:top}
+  .modal td:first-child{color:var(--muted);width:110px;font-size:12px;text-transform:uppercase;letter-spacing:.03em}
+  .m-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .m-sched{background:#F4F7F2;border:1px solid var(--line);border-radius:9px;padding:12px;margin-top:12px}
+  .m-sched label{font-family:var(--disp);font-weight:600;font-size:13px;text-transform:uppercase;letter-spacing:.04em;display:block;margin-bottom:6px}
+  .m-sched input[type=date]{border:1px solid var(--line);border-radius:7px;padding:8px 10px;font-size:14px;margin-right:8px}
+  a.btn{text-decoration:none;display:inline-block}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><div class="dot"></div><h1>Thermo<span>wise</span> · Scheduler</h1></div>
+  <nav>
+    <button data-v="inbox" class="active">Inbox <span class="badge" id="bInbox">0</span></button>
+    <button data-v="jobs">Jobs</button>
+    <button data-v="map">Map</button>
+    <button data-v="cal">Calendar</button>
+  </nav>
+</header>
+
+<main>
+
+<!-- ============ INBOX ============ -->
+<section class="view active" id="v-inbox">
+  <h2>Jobs inbox</h2>
+  <p class="sub">Paste an email from jobs@thermowise.com — the AI extracts the job details, or files it as a query. (In the live version this happens automatically on arrival.)</p>
+  <div class="inbox-grid">
+    <div>
+      <div class="card">
+        <textarea id="emailIn" placeholder="Paste the full email here…"></textarea>
+        <div style="display:flex;gap:8px;margin-top:10px;align-items:center">
+          <button class="btn btn-primary" id="extractBtn" onclick="extract()">Extract job</button>
+          <span id="extractStatus" style="font-size:12.5px;color:var(--muted)"></span>
+        </div>
+        <div class="samples">
+          <span style="font-size:12px;color:var(--muted);align-self:center">Try a sample:</span>
+          <button onclick="loadSample(0)">EnergyFirst job</button>
+          <button onclick="loadSample(1)">GreenHome job</button>
+          <button onclick="loadSample(2)">A query</button>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div id="drafts"></div>
+      <div id="queries"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ JOBS ============ -->
+<section class="view" id="v-jobs">
+  <h2>All jobs</h2>
+  <p class="sub">Colour shows how long a job has been waiting. Green under 2 weeks · orange 2–6 weeks · red 6 weeks plus.</p>
+  <div id="jobList"></div>
+</section>
+
+<!-- ============ MAP ============ -->
+<section class="view" id="v-map">
+  <h2>Map & planning</h2>
+  <p class="sub">Dot colour = waiting time. A dark ring means scheduled; blue means the homeowner has confirmed. Hover a pin for details. Ask the planner to build your week.</p>
+  <div class="map-grid">
+    <div class="map-wrap">
+      <svg id="iemap" viewBox="0 0 560 760" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div class="tooltip" id="tip"></div>
+      <div class="legend">
+        <span><span class="sw" style="background:var(--green)"></span>&lt; 2 wks</span>
+        <span><span class="sw" style="background:var(--orange)"></span>2–6 wks</span>
+        <span><span class="sw" style="background:var(--red)"></span>6 wks +</span>
+        <span><span class="rg"></span> scheduled</span>
+        <span><span class="sw" style="background:var(--blue)"></span> confirmed</span>
+        <span><span style="display:inline-block;width:18px;border-top:2px dashed var(--blue)"></span> day route (one colour per day)</span>
+      </div>
+    </div>
+    <div class="card chat">
+      <div style="font-family:var(--disp);font-weight:700;font-size:15px;text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px">Planning assistant</div>
+      <div class="chat-log" id="chatLog">
+        <div class="msg ai">I can see every unscheduled job, its age and location. Try: "Plan next week" or "What should I do about the oldest jobs?"</div>
+      </div>
+      <div class="chat-in">
+        <input id="chatIn" placeholder="Plan next week…" onkeydown="if(event.key==='Enter')sendChat()">
+        <button class="btn btn-primary" onclick="sendChat()" id="chatBtn">Send</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ CALENDAR ============ -->
+<section class="view" id="v-cal">
+  <h2>Calendar</h2>
+  <p class="sub">Amber = scheduled, awaiting homeowner confirmation. Blue = confirmed.</p>
+  <div class="cal-head">
+    <button class="btn btn-ghost" onclick="calShift(-1)">‹</button>
+    <h3 id="calTitle"></h3>
+    <button class="btn btn-ghost" onclick="calShift(1)">›</button>
+  </div>
+  <div class="cal" id="calGrid"></div>
+</section>
+
+</main>
+
+<div class="modal-bg" id="modalBg" onclick="if(event.target===this)closeJob()">
+  <div class="modal" id="modalBody"></div>
+</div>
+
+<script>
+/* ================= state ================= */
+const TODAY = new Date();
+const daysAgo = n => { const d=new Date(TODAY); d.setDate(d.getDate()-n); return d.toISOString().slice(0,10); };
+const inDays  = n => { const d=new Date(TODAY); d.setDate(d.getDate()+n); return d.toISOString().slice(0,10); };
+
+let nextId = 100;
+let jobs = [
+  {id:1, contractor:"EnergyFirst OSS", job_ref:"EF-2417", homeowner:"M. Ryan", phone:"087 234 1111", town:"Tullamore", eircode:"R35 XY12", type:"attic", sqm:95, lat:53.274, lng:-7.493, received:daysAgo(49), status:"new", scheduled:null},
+  {id:2, contractor:"GreenHome Retrofit", job_ref:"GH-0881", homeowner:"P. O'Brien", phone:"086 555 2222", town:"Nenagh", eircode:"E45 AB34", type:"both", sqm:140, lat:52.862, lng:-8.197, received:daysAgo(44), status:"new", scheduled:null},
+  {id:3, contractor:"EnergyFirst OSS", job_ref:"EF-2440", homeowner:"S. Walsh", phone:"085 111 3333", town:"Portlaoise", eircode:"R32 CD56", type:"walls", sqm:110, lat:53.034, lng:-7.298, received:daysAgo(26), status:"new", scheduled:null},
+  {id:4, contractor:"RetroFit Direct", job_ref:"RD-559", homeowner:"A. Kennedy", phone:"083 999 4444", town:"Athlone", eircode:"N37 EF78", type:"attic", sqm:80, lat:53.424, lng:-7.940, received:daysAgo(19), status:"new", scheduled:null},
+  {id:5, contractor:"GreenHome Retrofit", job_ref:"GH-0902", homeowner:"D. Maher", phone:"089 222 5555", town:"Roscrea", eircode:"E53 GH90", type:"attic", sqm:70, lat:52.956, lng:-7.799, received:daysAgo(9), status:"new", scheduled:null},
+  {id:6, contractor:"EnergyFirst OSS", job_ref:"EF-2451", homeowner:"C. Lonergan", phone:"087 777 6666", town:"Kilkenny", eircode:"R95 JK12", type:"walls", sqm:120, lat:52.654, lng:-7.252, received:daysAgo(6), status:"new", scheduled:null},
+  {id:7, contractor:"RetroFit Direct", job_ref:"RD-571", homeowner:"N. Power", phone:"086 333 7777", town:"Mullingar", eircode:"N91 LM34", type:"both", sqm:150, lat:53.526, lng:-7.338, received:daysAgo(12), status:"scheduled", scheduled:inDays(2)},
+  {id:8, contractor:"GreenHome Retrofit", job_ref:"GH-0910", homeowner:"B. Quirke", phone:"085 444 8888", town:"Naas", eircode:"W91 NP56", type:"attic", sqm:88, lat:53.219, lng:-6.660, received:daysAgo(15), status:"confirmed", scheduled:inDays(3)}
+];
+let drafts = [];   // extracted, awaiting approval
+let queries = [];  // non-job emails
+let calMonth = new Date(TODAY.getFullYear(), TODAY.getMonth(), 1);
+
+/* ================= helpers ================= */
+const ageDays = j => Math.round((TODAY - new Date(j.received)) / 86400000);
+const ageBucket = j => { const a=ageDays(j); return a>=42?'red':a>=14?'orange':'green'; };
+const ageColor = j => ({green:'var(--green)',orange:'var(--orange)',red:'var(--red)'}[ageBucket(j)]);
+const typeLabel = t => ({attic:'Attic',walls:'Walls',both:'Attic + Walls'}[t]||t);
+const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmtDate = d => new Date(d+'T00:00').toLocaleDateString('en-IE',{weekday:'short',day:'numeric',month:'short'});
+
+/* ================= tabs ================= */
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button').forEach(x=>x.classList.remove('active'));
+  document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));
+  b.classList.add('active');
+  document.getElementById('v-'+b.dataset.v).classList.add('active');
+  renderAll();
+});
+
+/* ================= samples ================= */
+const SAMPLES = [
+`From: dispatch@energyfirst.ie
+Subject: New job allocation EF-2468
+
+Hi Thermowise,
+
+New attic job for you. Homeowner is Mary Fitzgerald, 14 Abbey Road, Ferbane, Co. Offaly, R42 K2W8. Phone 087 612 4455. Attic area approx 105 sqm, 300mm mineral wool top-up. Please schedule within 3 weeks.
+
+Regards, EnergyFirst dispatch`,
+`From: ops@greenhomeretrofit.ie
+Subject: GH-0925 — cavity + attic, Tipperary town
+
+Job ref GH-0925. Combined cavity wall pump and attic insulation. Client: John Dempsey, Rosanna Road, Portarlington, Co. Laois, R32 XH77, mob 086 300 8811. House is approx 130 m2 walls, attic 85 m2 — call it 130 sqm for the walls figure. Access any weekday.
+
+Thanks, Sinead`,
+`From: dispatch@energyfirst.ie
+Subject: RE: EF-2417 Tullamore
+
+Lads, homeowner in Tullamore (EF-2417) is asking when ye are coming — she's been waiting nearly two months. Can you give me a date today please?
+
+Tom`
+];
+function loadSample(i){ document.getElementById('emailIn').value = SAMPLES[i]; }
+
+/* ================= extraction ================= */
+async function extract(){
+  const text = document.getElementById('emailIn').value.trim();
+  if(!text) return;
+  const btn=document.getElementById('extractBtn'), st=document.getElementById('extractStatus');
+  btn.disabled=true; st.innerHTML='<span class="spin"></span>Reading email…';
+  try{
+    const res = await fetch("https://api.anthropic.com/v1/messages",{
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({model:"claude-sonnet-4-6",max_tokens:1000,messages:[{role:"user",content:
+`You triage emails for an Irish attic/wall insulation subcontractor. Classify this email and extract data. Respond with ONLY valid JSON, no markdown fences, no preamble.
+
+Schema:
+{"is_job": true|false,
+ "summary": "one line summary",
+ "contractor": "sender company name or null",
+ "job_ref": "their reference or null",
+ "homeowner": "name or null",
+ "phone": "homeowner phone or null",
+ "town": "town name or null",
+ "eircode": "eircode or null",
+ "type": "attic"|"walls"|"both"|null,
+ "sqm": number or null,
+ "lat": approximate latitude of the town in Ireland (number) or null,
+ "lng": approximate longitude of the town in Ireland (number, negative) or null}
+
+is_job is true only if this allocates a NEW job. Follow-ups, chasers and questions about existing jobs are queries (is_job false). Use your knowledge of Irish geography for lat/lng of the town.
+
+EMAIL:
+${text}`}]})
+    });
+    const data = await res.json();
+    const raw = (data.content||[]).map(c=>c.text||'').join('');
+    const parsed = JSON.parse(raw.replace(/```json|```/g,'').trim());
+    if(parsed.is_job){
+      drafts.unshift({...parsed, id:nextId++, raw:text});
+      st.textContent='Job extracted — review it on the right.';
+    }else{
+      queries.unshift({id:nextId++, summary:parsed.summary||'Query', raw:text, resolved:false});
+      st.textContent='Filed as a query, not a new job.';
+    }
+    document.getElementById('emailIn').value='';
+  }catch(e){ st.textContent='Extraction failed — try again. ('+e.message+')'; }
+  btn.disabled=false; renderAll();
+}
+
+function approveDraft(id){
+  const d = drafts.find(x=>x.id===id); if(!d) return;
+  jobs.push({id:d.id, contractor:d.contractor||'Unknown', job_ref:d.job_ref||'—', homeowner:d.homeowner||'—',
+    phone:d.phone||'', town:d.town||'Unknown', eircode:d.eircode||'', type:d.type||'attic',
+    sqm:d.sqm||null, lat:d.lat, lng:d.lng, received:TODAY.toISOString().slice(0,10), status:'new', scheduled:null});
+  drafts = drafts.filter(x=>x.id!==id); renderAll();
+}
+function rejectDraft(id){ drafts = drafts.filter(x=>x.id!==id); renderAll(); }
+function resolveQuery(id){ const q=queries.find(x=>x.id===id); if(q)q.resolved=true; renderAll(); }
+
+/* ================= renders ================= */
+function renderInbox(){
+  const D=document.getElementById('drafts');
+  D.innerHTML = drafts.length? '<div style="font-family:var(--disp);font-weight:700;text-transform:uppercase;font-size:14px;letter-spacing:.04em;margin-bottom:4px">Needs review</div>':'';
+  drafts.forEach(d=>{
+    D.innerHTML+=`<div class="card draft">
+      <table>
+        <tr><td>Contractor</td><td>${esc(d.contractor)} · ref ${esc(d.job_ref)}</td></tr>
+        <tr><td>Homeowner</td><td>${esc(d.homeowner)} · ${esc(d.phone)}</td></tr>
+        <tr><td>Location</td><td>${esc(d.town)} ${esc(d.eircode||'')}</td></tr>
+        <tr><td>Job</td><td>${typeLabel(d.type)} · ${d.sqm??'?'} m²</td></tr>
+      </table>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-primary" onclick="approveDraft(${d.id})">Approve job</button>
+        <button class="btn btn-ghost" onclick="rejectDraft(${d.id})">Discard</button>
+      </div></div>`;
+  });
+  const Q=document.getElementById('queries');
+  const open = queries.filter(q=>!q.resolved);
+  Q.innerHTML = queries.length? `<div style="font-family:var(--disp);font-weight:700;text-transform:uppercase;font-size:14px;letter-spacing:.04em;margin:16px 0 4px">Queries (${open.length} open)</div>`:'';
+  queries.forEach(q=>{
+    Q.innerHTML+=`<div class="card query-item ${q.resolved?'resolved':''}">
+      <div style="font-weight:600;margin-bottom:6px">${esc(q.summary)}</div>
+      <div style="font-size:12px;color:var(--muted);white-space:pre-wrap;max-height:70px;overflow:hidden">${esc(q.raw)}</div>
+      ${q.resolved?'':`<button class="btn btn-ghost" style="margin-top:8px" onclick="resolveQuery(${q.id})">Mark resolved</button>`}
+    </div>`;
+  });
+  if(!drafts.length && !queries.length) D.innerHTML='<div class="card empty">Extracted jobs and queries land here for a one-tap review.</div>';
+  document.getElementById('bInbox').textContent = drafts.length + open.length;
+}
+
+function renderJobs(){
+  const L=document.getElementById('jobList');
+  const sorted=[...jobs].sort((a,b)=> (b.priority?1:0)-(a.priority?1:0) || (a.status==='new'?0:1)-(b.status==='new'?0:1) || ageDays(b)-ageDays(a));
+  L.innerHTML = sorted.map(j=>{
+    const b=ageBucket(j);
+    const stChip = j.status==='new' ? `<span class="chip age-${b}"><span class="sw"></span>waiting ${ageDays(j)}d</span>`
+      : j.status==='scheduled' ? `<span class="chip st st-scheduled">Scheduled ${fmtDate(j.scheduled)} — awaiting confirmation</span>`
+      : j.status==='confirmed' ? `<span class="chip st st-confirmed">Confirmed ${fmtDate(j.scheduled)}</span>`
+      : `<span class="chip st st-done">Done</span>`;
+    const acts = j.status==='scheduled'
+      ? `<button class="btn btn-blue" onclick="event.stopPropagation();confirmJob(${j.id})">Simulate homeowner "YES"</button>`
+      : j.status==='confirmed' ? `<button class="btn btn-ghost" onclick="event.stopPropagation();doneJob(${j.id})">Mark done</button>` : '';
+    return `<div class="job-row" onclick="openJob(${j.id})" style="cursor:pointer">
+      <div class="town">${j.priority?'<span style="color:var(--hivis)">★</span> ':''}${esc(j.town)}</div>
+      <div class="meta">${typeLabel(j.type)} · ${j.sqm??'?'} m² · ${esc(j.contractor)} · ref ${esc(j.job_ref)} · ${esc(j.homeowner)}</div>
+      ${stChip}<div class="acts">${acts}</div></div>`;
+  }).join('') || '<div class="card empty">No jobs yet.</div>';
+}
+
+function confirmJob(id){ const j=jobs.find(x=>x.id===id); if(j){j.status='confirmed';} renderAll(); closeJob(); }
+function doneJob(id){ const j=jobs.find(x=>x.id===id); if(j){j.status='done';} renderAll(); closeJob(); }
+
+/* ================= job detail panel ================= */
+function openJob(id){
+  const j=jobs.find(x=>x.id===id); if(!j) return;
+  const b=ageBucket(j);
+  const stChip = j.status==='new' ? `<span class="chip age-${b}"><span class="sw"></span>waiting ${ageDays(j)} days</span>`
+    : j.status==='scheduled' ? `<span class="chip st st-scheduled">Scheduled ${fmtDate(j.scheduled)} — awaiting confirmation</span>`
+    : j.status==='confirmed' ? `<span class="chip st st-confirmed">Confirmed ${fmtDate(j.scheduled)}</span>`
+    : `<span class="chip st st-done">Done</span>`;
+  const smsBody = encodeURIComponent(`Hi ${j.homeowner}, Thermowise Insulations here. Your ${typeLabel(j.type).toLowerCase()} insulation is provisionally booked for ${j.scheduled?fmtDate(j.scheduled):'[date]'}. Reply YES to confirm. Thanks!`);
+  const mailSub = encodeURIComponent(`${j.job_ref} — scheduling`);
+  document.getElementById('modalBody').innerHTML=`
+    <h3>${esc(j.town)} ${stChip}
+      <button class="star-btn ${j.priority?'on':''}" title="Toggle priority" onclick="togglePriority(${j.id})">★</button>
+      <button class="btn btn-ghost" style="margin-left:auto" onclick="closeJob()">✕</button></h3>
+    <table>
+      <tr><td>Job</td><td>${typeLabel(j.type)} · ${j.sqm??'?'} m²</td></tr>
+      <tr><td>Contractor</td><td>${esc(j.contractor)} · ref <b>${esc(j.job_ref)}</b></td></tr>
+      <tr><td>Homeowner</td><td>${esc(j.homeowner)} · ${esc(j.phone)}</td></tr>
+      <tr><td>Location</td><td>${esc(j.town)} ${esc(j.eircode)}</td></tr>
+      <tr><td>Received</td><td>${fmtDate(j.received)} (${ageDays(j)} days ago)</td></tr>
+    </table>
+    <div class="m-sched">
+      <label>${j.scheduled?'Reschedule':'Schedule manually'}</label>
+      <input type="date" id="schedDate" value="${j.scheduled||inDays(1)}">
+      <button class="btn btn-primary" onclick="manualSchedule(${j.id})">${j.scheduled?'Move job':'Schedule'}</button>
+    </div>
+    <div class="m-actions">
+      <a class="btn btn-ghost" href="tel:${esc(j.phone).replace(/ /g,'')}">Call homeowner</a>
+      <a class="btn btn-ghost" href="sms:${esc(j.phone).replace(/ /g,'')}?body=${smsBody}">Text homeowner</a>
+      <a class="btn btn-ghost" href="mailto:?subject=${mailSub}">Email contractor</a>
+    </div>
+    <div class="m-actions">
+      ${j.status==='scheduled'?`<button class="btn btn-blue" onclick="confirmJob(${j.id})">Mark confirmed</button>`:''}
+      ${j.status==='confirmed'?`<button class="btn btn-ghost" onclick="doneJob(${j.id})">Mark done</button>`:''}
+    </div>`;
+  document.getElementById('modalBg').classList.add('open');
+}
+function closeJob(){ document.getElementById('modalBg').classList.remove('open'); }
+function togglePriority(id){ const j=jobs.find(x=>x.id===id); if(j){j.priority=!j.priority;} renderAll(); openJob(id); }
+function manualSchedule(id){
+  const j=jobs.find(x=>x.id===id); const d=document.getElementById('schedDate').value;
+  if(j&&d){ j.scheduled=d; if(j.status==='new')j.status='scheduled'; }
+  renderAll(); openJob(id);
+}
+
+/* ================= map ================= */
+// simplified Ireland coastline (lon,lat)
+const COAST=[[-7.37,55.38],[-6.85,55.2],[-6.2,55.21],[-5.98,55.05],[-5.9,54.65],[-5.5,54.45],[-5.6,54.25],[-6.1,54.03],[-6.2,53.7],[-6.1,53.4],[-6.15,53.1],[-6.0,52.95],[-6.2,52.55],[-6.36,52.17],[-6.9,52.13],[-7.6,52.1],[-7.85,51.95],[-8.3,51.75],[-8.55,51.62],[-9.3,51.48],[-9.82,51.45],[-10.2,51.6],[-9.6,51.78],[-10.35,51.83],[-9.9,52.05],[-10.45,52.1],[-9.85,52.25],[-9.78,52.42],[-9.92,52.56],[-9.35,52.62],[-8.95,52.68],[-9.4,52.9],[-9.25,53.15],[-9.05,53.27],[-9.6,53.35],[-10.05,53.42],[-10.2,53.6],[-9.9,53.8],[-10.1,53.98],[-9.95,54.12],[-9.9,54.3],[-9.3,54.3],[-8.6,54.28],[-8.55,54.5],[-8.75,54.63],[-8.45,54.65],[-8.3,55.0],[-8.35,55.17],[-7.9,55.25],[-7.6,55.15]];
+const LON=[-10.7,-5.7], LAT=[51.2,55.6], W=560, H=760;
+const px = lng => (lng-LON[0])/(LON[1]-LON[0])*W;
+const py = lat => (LAT[1]-lat)/(LAT[1]-LAT[0])*H;
+
+function renderMap(){
+  const svg=document.getElementById('iemap');
+  const path = COAST.map((p,i)=>(i?'L':'M')+px(p[0]).toFixed(1)+' '+py(p[1]).toFixed(1)).join(' ')+' Z';
+  let out = `<path class="ireland" d="${path}"/>`;
+  // home base
+  out += `<g><rect x="${px(-7.913)-5}" y="${py(53.093)-5}" width="10" height="10" fill="var(--brand)" transform="rotate(45 ${px(-7.913)} ${py(53.093)})"/>
+          <text x="${px(-7.913)+10}" y="${py(53.093)+4}" font-size="11" fill="var(--muted)" font-family="var(--disp)">BASE · BIRR</text></g>`;
+  // ---- proposed routes: one loop per scheduled day, nearest-neighbour order from base ----
+  const BASE={lat:53.093,lng:-7.913};
+  const dist=(a,b)=>{const dx=(a.lng-b.lng)*0.61,dy=a.lat-b.lat;return dx*dx+dy*dy;};
+  const ROUTE_COLS=['#2F6FE4','#7B4FD8','#0E8C8C','#C2417E','#5E7A1F','#B55B10'];
+  const byDay={};
+  jobs.filter(j=>j.scheduled&&j.status!=='done'&&j.lat&&j.lng).forEach(j=>{(byDay[j.scheduled]=byDay[j.scheduled]||[]).push(j);});
+  Object.keys(byDay).sort().forEach((date,di)=>{
+    let pts=[...byDay[date]],ordered=[],cur=BASE;
+    while(pts.length){pts.sort((a,b)=>dist(cur,a)-dist(cur,b));const n=pts.shift();ordered.push(n);cur=n;}
+    const col=ROUTE_COLS[di%ROUTE_COLS.length];
+    const dpath=`M ${px(BASE.lng).toFixed(1)} ${py(BASE.lat).toFixed(1)} `
+      +ordered.map(j=>`L ${px(j.lng).toFixed(1)} ${py(j.lat).toFixed(1)}`).join(' ')
+      +` L ${px(BASE.lng).toFixed(1)} ${py(BASE.lat).toFixed(1)}`;
+    out+=`<path d="${dpath}" fill="none" stroke="${col}" stroke-width="2" stroke-dasharray="6 4" opacity="0.75" stroke-linejoin="round"/>`;
+    const f=ordered[ordered.length-1];
+    out+=`<text x="${((px(f.lng)+px(BASE.lng))/2+8).toFixed(1)}" y="${((py(f.lat)+py(BASE.lat))/2-6).toFixed(1)}" font-size="11" font-weight="600" fill="${col}" font-family="var(--disp)">${fmtDate(date).toUpperCase()}</text>`;
+  });
+  jobs.filter(j=>j.lat&&j.lng&&j.status!=='done').forEach(j=>{
+    const x=px(j.lng), y=py(j.lat);
+    const fill = j.status==='confirmed' ? 'var(--blue)' : ageColor(j);
+    const ring = (j.status==='scheduled'||j.status==='confirmed') ? `<circle class="ring" cx="${x}" cy="${y}" r="13" stroke="var(--ink)"/>` : '';
+    const star = j.priority ? `<text x="${x+10}" y="${y-8}" font-size="14" fill="var(--hivis)" stroke="var(--ink)" stroke-width="0.5" style="pointer-events:none">★</text>` : '';
+    out += `<g class="pin" data-id="${j.id}">${ring}<circle cx="${x}" cy="${y}" r="8" fill="${fill}" stroke="#fff" stroke-width="2"/>${star}</g>`;
+  });
+  svg.innerHTML=out;
+  const tip=document.getElementById('tip'), wrap=svg.parentElement;
+  svg.querySelectorAll('.pin').forEach(p=>{
+    p.addEventListener('mousemove',e=>{
+      const j=jobs.find(x=>x.id==p.dataset.id);
+      tip.innerHTML=`<b>${esc(j.town)}</b><br>${typeLabel(j.type)} · ${j.sqm??'?'} m²<br>${esc(j.contractor)} · ${esc(j.job_ref)}<br>Waiting ${ageDays(j)} days`+
+        (j.scheduled?`<br>${j.status==='confirmed'?'Confirmed':'Scheduled'}: ${fmtDate(j.scheduled)}`:'');
+      const r=wrap.getBoundingClientRect();
+      tip.style.left=Math.min(e.clientX-r.left+14, r.width-240)+'px';
+      tip.style.top=(e.clientY-r.top+10)+'px'; tip.style.opacity=1;
+    });
+    p.addEventListener('mouseleave',()=>tip.style.opacity=0);
+    p.addEventListener('click',()=>openJob(Number(p.dataset.id)));
+  });
+}
+
+/* ================= chat planner ================= */
+let chatHistory=[];
+function pushMsg(cls, html){
+  const log=document.getElementById('chatLog');
+  const d=document.createElement('div'); d.className='msg '+cls; d.innerHTML=html;
+  log.appendChild(d); log.scrollTop=log.scrollHeight; return d;
+}
+async function sendChat(){
+  const inp=document.getElementById('chatIn'); const q=inp.value.trim(); if(!q)return;
+  inp.value=''; pushMsg('user',esc(q));
+  const btn=document.getElementById('chatBtn'); btn.disabled=true;
+  const thinking=pushMsg('ai','<span class="spin"></span>Planning…');
+  const jobCtx = jobs.filter(j=>j.status!=='done').map(j=>({id:j.id,town:j.town,type:j.type,sqm:j.sqm,age_days:ageDays(j),priority:!!j.priority,status:j.status,scheduled:j.scheduled,lat:j.lat,lng:j.lng}));
+  chatHistory.push({role:'user',content:q});
+  try{
+    const res=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({model:"claude-sonnet-4-6",max_tokens:1000,messages:[...chatHistory.slice(0,-1),{role:'user',content:
+`You are the scheduling assistant for Thermowise Insulations, an attic/cavity-wall insulation contractor based in Birr, Co. Offaly, Ireland, operating across the midlands. Today is ${TODAY.toISOString().slice(0,10)} (${TODAY.toLocaleDateString('en-IE',{weekday:'long'})}).
+
+Rules: max 2 jobs/day, weekdays only, cluster jobs geographically to cut driving, jobs with priority:true MUST be scheduled soonest (before age is considered), then prioritise the oldest (age_days) unscheduled jobs, never move confirmed jobs.
+
+CURRENT JOBS: ${JSON.stringify(jobCtx)}
+
+USER REQUEST: ${q}
+
+Respond with ONLY valid JSON, no fences: {"reply":"short friendly plan explanation, plain text, mention towns and days","assignments":[{"id":number,"date":"YYYY-MM-DD"}]}. assignments may be empty if the user is only asking a question.`}]})});
+    const data=await res.json();
+    const raw=(data.content||[]).map(c=>c.text||'').join('');
+    const parsed=JSON.parse(raw.replace(/```json|```/g,'').trim());
+    chatHistory.push({role:'assistant',content:parsed.reply});
+    thinking.innerHTML=esc(parsed.reply);
+    if(parsed.assignments && parsed.assignments.length){
+      const b=document.createElement('button'); b.className='btn btn-primary apply';
+      b.textContent=`Apply plan (${parsed.assignments.length} jobs)`;
+      b.onclick=()=>{ parsed.assignments.forEach(a=>{const j=jobs.find(x=>x.id===a.id); if(j&&j.status!=='confirmed'){j.scheduled=a.date;j.status='scheduled';}});
+        b.textContent='Applied — confirmation requests sent ✓'; b.disabled=true; renderAll();
+        pushMsg('ai','Jobs scheduled. In the live version each homeowner now gets an email + SMS asking them to confirm.'); };
+      thinking.appendChild(document.createElement('br')); thinking.appendChild(b);
+    }
+  }catch(e){ thinking.textContent='Planning failed — try again. ('+e.message+')'; }
+  btn.disabled=false;
+}
+
+/* ================= calendar ================= */
+function calShift(n){ calMonth=new Date(calMonth.getFullYear(),calMonth.getMonth()+n,1); renderCal(); }
+function renderCal(){
+  document.getElementById('calTitle').textContent=calMonth.toLocaleDateString('en-IE',{month:'long',year:'numeric'});
+  const g=document.getElementById('calGrid');
+  let html=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<div class="dow">${d}</div>`).join('');
+  const first=new Date(calMonth); const startDow=(first.getDay()+6)%7;
+  const start=new Date(first); start.setDate(1-startDow);
+  for(let i=0;i<42;i++){
+    const d=new Date(start); d.setDate(start.getDate()+i);
+    const iso=d.toISOString().slice(0,10);
+    const other=d.getMonth()!==calMonth.getMonth();
+    const isToday=iso===TODAY.toISOString().slice(0,10);
+    const evs=jobs.filter(j=>j.scheduled===iso&&j.status!=='done').map(j=>
+      `<div class="ev ${j.status==='confirmed'?'confirmed':'scheduled'}" title="${esc(j.homeowner)} · ${typeLabel(j.type)} ${j.sqm??'?'}m²">${esc(j.town)}</div>`).join('');
+    html+=`<div class="day ${other?'other':''} ${isToday?'today':''}"><div class="dnum">${d.getDate()}</div>${evs}</div>`;
+  }
+  g.innerHTML=html;
+}
+
+function renderAll(){ renderInbox(); renderJobs(); renderMap(); renderCal(); }
+renderAll();
+</script>
+</body>
+</html>
