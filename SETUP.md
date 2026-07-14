@@ -138,7 +138,10 @@ Vercel hosts the app for free.
    ignored.
 2. Go to <https://vercel.com> and sign in with GitHub.
 3. Click **Add New… → Project**, find your repo, click **Import**.
-4. Before clicking Deploy, expand **Environment Variables** and add each of
+4. Check that **Framework Preset** shows **Next.js** (it should auto-detect; the
+   included `vercel.json` also forces it). Leave **Root Directory** as the repo
+   root and don't touch the Build/Output settings — Next.js handles those.
+5. Before clicking Deploy, expand **Environment Variables** and add each of
    these (name on the left, your value on the right):
 
    | Name | Value |
@@ -151,8 +154,8 @@ Vercel hosts the app for free.
 
    (You can leave `POSTMARK_WEBHOOK_SECRET` out until a later stage.)
 
-5. Click **Deploy** and wait ~2 minutes.
-6. Click the link Vercel gives you (e.g. `thermowise-scheduler.vercel.app`) and
+6. Click **Deploy** and wait ~2 minutes.
+7. Click the link Vercel gives you (e.g. `thermowise-scheduler.vercel.app`) and
    log in. You're live.
 
 > If you change an environment variable later, go to the Vercel project →
@@ -175,3 +178,10 @@ Vercel hosts the app for free.
 - **A job approved but has no map pin** → the address couldn't be found
   automatically. Open the job, and once it's on the map you can drag its pin to
   the right spot (the correction is saved).
+- **Vercel error: "No Output Directory named 'public' found"** → Vercel isn't
+  using the Next.js preset. In the Vercel project go to **Settings → Build &
+  Deployment → Framework Settings**, set **Framework Preset** to **Next.js**,
+  make sure the **Output Directory** override is turned OFF (Next.js uses
+  `.next` automatically), then **Redeploy**. The included `vercel.json` should
+  make this automatic, so also confirm your latest code (with `vercel.json`) was
+  pushed to GitHub.
