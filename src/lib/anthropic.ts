@@ -73,11 +73,9 @@ export async function extractEmail(text: string): Promise<ExtractionJson> {
     .join("")
     .trim();
 
-  const cleaned = raw.replace(/```json/gi, "").replace(/```/g, "").trim();
-
   let parsed: Partial<ExtractionJson>;
   try {
-    parsed = JSON.parse(cleaned);
+    parsed = parseJsonLoose(raw) as unknown as Partial<ExtractionJson>;
   } catch {
     throw new Error(
       "The AI reply wasn't valid JSON. Please try extracting again.",
@@ -160,22 +158,31 @@ USER REQUEST: ${latest?.content ?? ""}`;
 
   const msg = await client.messages.create({
     model: MODEL,
-    max_tokens: 1500,
+    max_tokens: 4096,
     system: PLAN_SYSTEM,
-    messages: [...priorTurns, { role: "user", content: userContent }],
+    messages: [
+      ...priorTurns,
+      { role: "user", content: userContent },
+      // Prefill the reply with "{" so the model MUST continue as JSON.
+      { role: "assistant", content: "{" },
+    ],
   });
 
-  const raw = msg.content
+  const continued = msg.content
     .map((block) => (block.type === "text" ? block.text : ""))
     .join("")
     .trim();
-  const cleaned = raw.replace(/```json/gi, "").replace(/```/g, "").trim();
+  // Re-add the prefilled opening brace the model was told to continue from.
+  const raw = "{" + continued;
 
-  let parsed: { reply?: unknown; assignments?: unknown };
+  let parsed: Record<string, unknown>;
   try {
-    parsed = JSON.parse(cleaned);
+    parsed = parseJsonLoose(raw);
   } catch {
-    throw new Error("The planner's reply wasn't valid JSON. Please try again.");
+    console.error("Planner returned unparseable output:", raw.slice(0, 2000));
+    throw new Error(
+      "The planner's reply couldn't be read. Try again, or ask it to plan fewer jobs at a time.",
+    );
   }
 
   const assignments: PlanAssignment[] = Array.isArray(parsed.assignments)
@@ -199,6 +206,18 @@ USER REQUEST: ${latest?.content ?? ""}`;
       typeof parsed.reply === "string" ? parsed.reply : "Here's a suggestion.",
     assignments,
   };
+}
+
+// Tolerant JSON parse: strips markdown fences and any prose around the object
+// by slicing from the first "{" to the last "}".
+function parseJsonLoose(raw: string): Record<string, unknown> {
+  let s = raw.replace(/```json/gi, "").replace(/```/g, "").trim();
+  const start = s.indexOf("{");
+  const end = s.lastIndexOf("}");
+  if (start !== -1 && end !== -1 && end > start) {
+    s = s.slice(start, end + 1);
+  }
+  return JSON.parse(s);
 }
 
 function strOrNull(v: unknown): string | null {
