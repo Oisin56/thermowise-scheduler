@@ -5,6 +5,7 @@ import type { Job, Query } from "@/lib/types";
 import { typeLabel, sizeSummary } from "@/lib/jobs";
 import {
   approveDraft,
+  clearQueryArchive,
   confirmFromQuery,
   discardDraft,
   resolveQuery,
@@ -135,6 +136,34 @@ function QueryCard({ query }: { query: Query }) {
   );
 }
 
+function ClearArchiveButton({ count }: { count: number }) {
+  const [isPending, startTransition] = useTransition();
+  return (
+    <button
+      className="btn btn-ghost"
+      style={{ marginTop: 10 }}
+      disabled={isPending}
+      onClick={() => {
+        if (
+          !window.confirm(
+            `Permanently delete ${count} archived quer${count === 1 ? "y" : "ies"}? This can't be undone.`,
+          )
+        )
+          return;
+        startTransition(async () => {
+          try {
+            await clearQueryArchive();
+          } catch {
+            /* revalidation keeps the inbox consistent */
+          }
+        });
+      }}
+    >
+      {isPending ? "Clearing…" : "Clear archive"}
+    </button>
+  );
+}
+
 export function DraftsAndQueries({
   drafts,
   queries,
@@ -142,7 +171,8 @@ export function DraftsAndQueries({
   drafts: Job[];
   queries: Query[];
 }) {
-  const openCount = queries.filter((q) => !q.resolved).length;
+  const openQueries = queries.filter((q) => !q.resolved);
+  const archivedQueries = queries.filter((q) => q.resolved);
 
   if (drafts.length === 0 && queries.length === 0) {
     return (
@@ -162,13 +192,28 @@ export function DraftsAndQueries({
           ))}
         </>
       )}
-      {queries.length > 0 && (
+
+      {openQueries.length > 0 && (
         <>
-          <div className="section-title">Queries ({openCount} open)</div>
-          {queries.map((q) => (
+          <div className="section-title">Queries ({openQueries.length} open)</div>
+          {openQueries.map((q) => (
             <QueryCard key={q.id} query={q} />
           ))}
         </>
+      )}
+
+      {archivedQueries.length > 0 && (
+        <details className="disclosure" style={{ marginTop: 16 }}>
+          <summary>Query archive ({archivedQueries.length})</summary>
+          <p className="sub" style={{ margin: "6px 0" }}>
+            Resolved queries are kept here out of the way. Clearing deletes them
+            for good.
+          </p>
+          {archivedQueries.map((q) => (
+            <QueryCard key={q.id} query={q} />
+          ))}
+          <ClearArchiveButton count={archivedQueries.length} />
+        </details>
       )}
     </div>
   );

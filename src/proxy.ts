@@ -8,7 +8,10 @@ export default async function proxy(request: NextRequest) {
 }
 
 export const config = {
+  // Skip Next internals, static assets, and /api routes. API routes do their
+  // own auth (the Postmark webhook uses a shared secret, not a login session),
+  // so they must not be redirected to /login.
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

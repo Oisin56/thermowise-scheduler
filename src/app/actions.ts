@@ -93,6 +93,19 @@ export async function resolveQuery(queryId: string) {
   revalidatePath("/inbox");
 }
 
+// Permanently delete all resolved (archived) queries.
+export async function clearQueryArchive(): Promise<{ cleared: number }> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("queries")
+    .delete()
+    .eq("resolved", true)
+    .select("id");
+  if (error) throw new Error(error.message);
+  revalidatePath("/inbox");
+  return { cleared: data?.length ?? 0 };
+}
+
 // Contractor "date works for us" reply → one-tap mark the linked job confirmed.
 export async function confirmFromQuery(queryId: string, jobId: string) {
   const supabase = await createClient();

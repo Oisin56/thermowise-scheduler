@@ -1,12 +1,10 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { anthropicConfigured, supabaseConfigured } from "@/lib/env";
-import { extractEmail } from "@/lib/anthropic";
-import { defaultConfirmWith } from "@/lib/jobs";
+import { ingestEmail } from "@/lib/ingest";
 
-// Shared extraction path used by the manual paste box now, and by the Postmark
-// webhook in a later stage. Extraction results ALWAYS land as drafts (jobs with
-// status 'received') or queries — never auto-approved.
+// Manual paste-to-extract. Same pipeline the Postmark webhook uses. Results
+// ALWAYS land as drafts (status 'received') or queries — never auto-approved.
 export async function POST(request: Request) {
   if (!supabaseConfigured()) {
     return NextResponse.json(
@@ -40,83 +38,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
   if (!text) {
-    return NextResponse.json(
-      { error: "Paste an email first." },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: "Paste an email first." }, { status: 400 });
   }
 
-  let extracted;
   try {
-    extracted = await extractEmail(text);
+    const result = await ingestEmail(supabase, text);
+    return NextResponse.json(result);
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Extraction failed." },
       { status: 502 },
     );
   }
-
-  // ---- Non-job email → file as a query ----
-  if (!extracted.is_job) {
-    let relatedJobId: string | null = null;
-    if (extracted.job_ref) {
-      const { data: match } = await supabase
-        .from("jobs")
-        .select("id")
-        .eq("job_ref", extracted.job_ref)
-        .limit(1)
-        .maybeSingle();
-      relatedJobId = match?.id ?? null;
-    }
-
-    const { error } = await supabase.from("queries").insert({
-      summary: extracted.summary ?? "Query",
-      raw_message: text,
-      related_job_id: relatedJobId,
-      resolved: false,
-    });
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
-    return NextResponse.json({
-      kind: "query",
-      matched_job: Boolean(relatedJobId),
-      is_confirmation: extracted.is_confirmation,
-    });
-  }
-
-  // ---- Job email → land as a DRAFT (status 'received') awaiting approval ----
-  const confirmWith =
-    extracted.confirm_with ??
-    defaultConfirmWith(extracted.job_type, extracted.homeowner, extracted.phone);
-
-  const atticSqm = extracted.attic_sqm;
-  const wallsSqm = extracted.walls_sqm;
-  const areaTotal =
-    atticSqm != null || wallsSqm != null
-      ? (atticSqm ?? 0) + (wallsSqm ?? 0)
-      : extracted.sqm;
-
-  const { error } = await supabase.from("jobs").insert({
-    contractor: extracted.contractor,
-    job_ref: extracted.job_ref,
-    homeowner_name: extracted.homeowner,
-    homeowner_phone: extracted.phone,
-    address_text: extracted.address,
-    eircode: extracted.eircode,
-    job_type: extracted.job_type,
-    house_count: extracted.house_count ?? 1,
-    attic_sqm: atticSqm,
-    walls_sqm: wallsSqm,
-    area_sqm: areaTotal,
-    confirm_with: confirmWith,
-    status: "received", // draft — never auto-approved
-    raw_message: text,
-  });
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
-
-  return NextResponse.json({ kind: "draft" });
 }
