@@ -160,20 +160,13 @@ USER REQUEST: ${latest?.content ?? ""}`;
     model: MODEL,
     max_tokens: 4096,
     system: PLAN_SYSTEM,
-    messages: [
-      ...priorTurns,
-      { role: "user", content: userContent },
-      // Prefill the reply with "{" so the model MUST continue as JSON.
-      { role: "assistant", content: "{" },
-    ],
+    messages: [...priorTurns, { role: "user", content: userContent }],
   });
 
-  const continued = msg.content
+  const raw = msg.content
     .map((block) => (block.type === "text" ? block.text : ""))
     .join("")
     .trim();
-  // Re-add the prefilled opening brace the model was told to continue from.
-  const raw = "{" + continued;
 
   let parsed: Record<string, unknown>;
   try {
