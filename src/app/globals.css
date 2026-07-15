@@ -568,6 +568,60 @@ textarea:focus {
   background: var(--brand);
 }
 
+/* ---------- planning chat ---------- */
+.chat {
+  display: flex;
+  flex-direction: column;
+  height: 560px;
+}
+.chat-log {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 2px 10px;
+}
+.msg {
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 13px;
+  max-width: 92%;
+  white-space: pre-wrap;
+}
+.msg.user {
+  background: var(--ink);
+  color: #fff;
+  align-self: flex-end;
+}
+.msg.ai {
+  background: #f2f4ef;
+  border: 1px solid var(--line);
+  align-self: flex-start;
+}
+.msg.ai .apply {
+  margin-top: 8px;
+}
+.msg.err {
+  background: #f9e4e4;
+  border: 1px solid var(--red);
+  color: #8a3030;
+  align-self: flex-start;
+}
+.chat-in {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.chat-in input {
+  flex: 1;
+}
+@media (max-width: 900px) {
+  .chat {
+    height: 460px;
+  }
+}
+
 /* ---------- calendar ---------- */
 .cal-head {
   display: flex;

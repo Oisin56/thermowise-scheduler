@@ -29,6 +29,9 @@ export type Job = {
   lng: number | null;
   job_type: JobType | null;
   area_sqm: number | null;
+  house_count: number | null; // dwellings in this allocation (default 1)
+  attic_sqm: number | null; // cumulative attic m² across houses
+  walls_sqm: number | null; // cumulative walls m² across houses
   est_hours: number | null;
   status: JobStatus;
   confirm_with: ConfirmWith;
@@ -93,5 +96,8 @@ export type ExtractionResult = {
   eircode: string | null;
   job_type: JobType | null;
   sqm: number | null;
+  house_count: number | null;
+  attic_sqm: number | null;
+  walls_sqm: number | null;
   confirm_with: ConfirmWith | null;
 };

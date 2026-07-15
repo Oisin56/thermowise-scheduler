@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import type { Job, Query } from "@/lib/types";
-import { typeLabel } from "@/lib/jobs";
+import { typeLabel, sizeSummary } from "@/lib/jobs";
 import {
   approveDraft,
   confirmFromQuery,
@@ -53,7 +53,7 @@ function DraftCard({ job }: { job: Job }) {
             <td>Job</td>
             <td>
               {typeLabel(job.job_type)}
-              {job.area_sqm != null ? ` · ${job.area_sqm} m²` : ""}
+              {sizeSummary(job) ? ` · ${sizeSummary(job)}` : ""}
             </td>
           </tr>
         </tbody>

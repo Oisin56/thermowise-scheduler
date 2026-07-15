@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { Crew, Job } from "@/lib/types";
-import { typeLabel, townLabel } from "@/lib/jobs";
+import type { Crew, Job, Settings } from "@/lib/types";
+import { townLabel, sizeSummary } from "@/lib/jobs";
 import { JobPanelProvider, useJobPanel } from "@/components/job-panel/JobPanelProvider";
 
 const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -92,8 +92,8 @@ function CalendarGrid({ jobs }: { jobs: Job[] }) {
                 <button
                   key={j.id}
                   className={`ev ${j.status === "confirmed" ? "confirmed" : "scheduled"}`}
-                  title={`${j.homeowner_name ?? ""} · ${typeLabel(j.job_type)}${
-                    j.area_sqm != null ? ` ${j.area_sqm}m²` : ""
+                  title={`${j.homeowner_name ?? ""}${
+                    sizeSummary(j) ? ` · ${sizeSummary(j)}` : ""
                   }`}
                   onClick={() => openJob(j.id)}
                 >
@@ -111,12 +111,14 @@ function CalendarGrid({ jobs }: { jobs: Job[] }) {
 export function CalendarClient({
   jobs,
   crews,
+  settings,
 }: {
   jobs: Job[];
   crews: Crew[];
+  settings: Settings;
 }) {
   return (
-    <JobPanelProvider jobs={jobs} crews={crews}>
+    <JobPanelProvider jobs={jobs} crews={crews} settings={settings}>
       <CalendarGrid jobs={jobs} />
     </JobPanelProvider>
   );

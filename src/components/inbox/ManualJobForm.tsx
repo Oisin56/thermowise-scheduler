@@ -102,13 +102,30 @@ export function ManualJobForm() {
             <option value="new_build">New build</option>
           </select>
 
-          <label className="field" htmlFor="m_area_sqm">
-            Area (m²)
+          <label className="field" htmlFor="m_house_count">
+            Number of houses
           </label>
-          <input id="m_area_sqm" name="area_sqm" type="number" step="any" />
+          <input
+            id="m_house_count"
+            name="house_count"
+            type="number"
+            min="1"
+            step="1"
+            defaultValue={1}
+          />
+
+          <label className="field" htmlFor="m_attic_sqm">
+            Attic m² (total across houses)
+          </label>
+          <input id="m_attic_sqm" name="attic_sqm" type="number" step="any" />
+
+          <label className="field" htmlFor="m_walls_sqm">
+            Walls m² (total across houses)
+          </label>
+          <input id="m_walls_sqm" name="walls_sqm" type="number" step="any" />
 
           <label className="field" htmlFor="m_est_hours">
-            Est. hours (new build only)
+            Est. hours (leave blank to auto-calculate)
           </label>
           <input id="m_est_hours" name="est_hours" type="number" step="any" />
 

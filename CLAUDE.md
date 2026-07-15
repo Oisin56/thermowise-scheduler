@@ -101,8 +101,14 @@ create table settings (             -- single row
 
 - **Age is computed, never stored**: `now() - received_at`, bucketed
   green (<14d) / orange (14–41d) / red (42d+). Applies to unscheduled jobs only.
-- **`est_hours`** = `area_sqm / rate + setup`, per type ('both' = sum of both). For
-  `new_build`: manual entry, possibly multi-day — excluded from auto day-packing.
+- **`est_hours`** = `attic_sqm / attic_rate + walls_sqm / walls_rate + setup × house_count`.
+  For `new_build`: hours can be entered manually, or auto-calculated from its
+  areas like any other job. New builds are a large share of the workload and are
+  scheduled normally (NOT excluded from day-packing).
+- **Multi-house allocations** (migration 002): a job may cover several houses.
+  `house_count`, plus cumulative `attic_sqm` / `walls_sqm`, drive the hour
+  estimate and can push a job to multiple days (`est_days = ceil(est_hours /
+  day_capacity_hours)`). `area_sqm` is retained as a total for reference.
 - **`confirm_with` defaults**: 'homeowner'; auto-switch to 'contractor' when
   `job_type = 'new_build'` OR homeowner fields are empty. Always user-overridable.
 - **Priority**: waiting time (age bucket) is the default priority signal.
@@ -171,8 +177,10 @@ age_days, priority_flag, status), crew list, settings, existing calendar, and a
 Mapbox Matrix drive-time table between base + job locations. Rules in prompt: pack
 days by est_hours vs capacity; cluster by drive time; **priority_flag jobs are
 scheduled soonest, before age is considered**; then prioritise oldest; never move
-confirmed jobs; new_build scheduled only on explicit instruction; if >1 crew,
-assign crew_id respecting can_pump_walls.
+confirmed jobs; new_build scheduled normally like any other job (by size,
+location and hours); multi-day jobs (often multi-house) start on their assigned
+day and reserve the following consecutive weekdays; if >1 crew, assign crew_id
+respecting can_pump_walls.
 Output contract: `{"reply": string, "assignments":[{"id","date","crew_id"}]}`.
 **Chat proposes; a human-tapped Apply button commits.** Applying sets
 status='scheduled' and logs a job_event.

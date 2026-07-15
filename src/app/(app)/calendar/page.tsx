@@ -1,5 +1,5 @@
 import { supabaseConfigured, missingSupabaseKeys } from "@/lib/env";
-import { getActiveJobs, getCrews } from "@/lib/data";
+import { getActiveJobs, getCrews, getSettings } from "@/lib/data";
 import { MissingKeysNotice } from "@/components/MissingKeysNotice";
 import { CalendarClient } from "@/components/screens/CalendarClient";
 
@@ -15,7 +15,11 @@ export default async function CalendarPage() {
     );
   }
 
-  const [jobs, crews] = await Promise.all([getActiveJobs(), getCrews()]);
+  const [jobs, crews, settings] = await Promise.all([
+    getActiveJobs(),
+    getCrews(),
+    getSettings(),
+  ]);
 
   return (
     <>
@@ -24,7 +28,7 @@ export default async function CalendarPage() {
         Amber = scheduled, awaiting confirmation. Blue = confirmed. Tap an event
         to open the job.
       </p>
-      <CalendarClient jobs={jobs} crews={crews} />
+      <CalendarClient jobs={jobs} crews={crews} settings={settings} />
     </>
   );
 }

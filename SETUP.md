@@ -70,8 +70,15 @@ This creates the tables the app needs.
    project, select **all** of its text, and copy it.
 4. Paste it into the SQL Editor box.
 5. Click **Run** (bottom right). You should see **Success. No rows returned**.
+6. Now run the next migration the same way: **New query**, open
+   `supabase/migrations/002_multihouse.sql`, copy all of it, paste, **Run**.
+   (Always run any new `supabase/migrations/*.sql` files in number order.)
 
 That's it — the tables, a default settings row, and "Crew 1" now exist.
+
+> **Already set up from before?** Just run the new file
+> `supabase/migrations/002_multihouse.sql` (step 6) — it adds the multi-house
+> columns without disturbing your existing data.
 
 > If you ever need to change the database structure, don't edit it by hand in
 > the dashboard — a developer adds a new file in `supabase/migrations/` instead.
@@ -148,7 +155,7 @@ Vercel hosts the app for free.
    |------|-------|
    | `NEXT_PUBLIC_SUPABASE_URL` | your Supabase Project URL |
    | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | your Supabase anon key |
-   | `SUPABASE_SERVICE_ROLE_KEY` | your Supabase service_role key |
+   | `SUPABASE_SERVICE_ROLE_KEY` | your Supabase service_role key | -
    | `ANTHROPIC_API_KEY` | your Anthropic key |
    | `NEXT_PUBLIC_MAPBOX_TOKEN` | your Mapbox token |
 
@@ -156,7 +163,7 @@ Vercel hosts the app for free.
 
 6. Click **Deploy** and wait ~2 minutes.
 7. Click the link Vercel gives you (e.g. `thermowise-scheduler.vercel.app`) and
-   log in. You're live.
+   log in. You're live
 
 > If you change an environment variable later, go to the Vercel project →
 > **Settings → Environment Variables**, edit it, then **Redeploy**.

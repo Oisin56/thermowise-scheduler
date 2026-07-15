@@ -91,6 +91,13 @@ export async function POST(request: Request) {
     extracted.confirm_with ??
     defaultConfirmWith(extracted.job_type, extracted.homeowner, extracted.phone);
 
+  const atticSqm = extracted.attic_sqm;
+  const wallsSqm = extracted.walls_sqm;
+  const areaTotal =
+    atticSqm != null || wallsSqm != null
+      ? (atticSqm ?? 0) + (wallsSqm ?? 0)
+      : extracted.sqm;
+
   const { error } = await supabase.from("jobs").insert({
     contractor: extracted.contractor,
     job_ref: extracted.job_ref,
@@ -99,7 +106,10 @@ export async function POST(request: Request) {
     address_text: extracted.address,
     eircode: extracted.eircode,
     job_type: extracted.job_type,
-    area_sqm: extracted.sqm,
+    house_count: extracted.house_count ?? 1,
+    attic_sqm: atticSqm,
+    walls_sqm: wallsSqm,
+    area_sqm: areaTotal,
     confirm_with: confirmWith,
     status: "received", // draft — never auto-approved
     raw_message: text,

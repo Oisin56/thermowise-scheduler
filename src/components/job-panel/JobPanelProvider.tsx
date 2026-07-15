@@ -7,7 +7,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import type { Crew, Job } from "@/lib/types";
+import type { Crew, Job, Settings } from "@/lib/types";
 import { JobDetailPanel } from "./JobDetailPanel";
 
 type Ctx = {
@@ -28,10 +28,12 @@ export function useJobPanel(): Ctx {
 export function JobPanelProvider({
   jobs,
   crews,
+  settings,
   children,
 }: {
   jobs: Job[];
   crews: Crew[];
+  settings: Settings;
   children: React.ReactNode;
 }) {
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -55,7 +57,12 @@ export function JobPanelProvider({
     <JobPanelContext.Provider value={value}>
       {children}
       {activeJob && (
-        <JobDetailPanel job={activeJob} crews={crews} onClose={closeJob} />
+        <JobDetailPanel
+          job={activeJob}
+          crews={crews}
+          settings={settings}
+          onClose={closeJob}
+        />
       )}
     </JobPanelContext.Provider>
   );

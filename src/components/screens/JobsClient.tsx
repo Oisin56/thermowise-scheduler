@@ -1,7 +1,7 @@
 "use client";
 
-import type { Crew, Job } from "@/lib/types";
-import { sortJobs, townLabel, typeLabel } from "@/lib/jobs";
+import type { Crew, Job, Settings } from "@/lib/types";
+import { sortJobs, townLabel, typeLabel, sizeSummary } from "@/lib/jobs";
 import { StatusChip, NewBuildBadge } from "@/components/Chips";
 import { JobPanelProvider, useJobPanel } from "@/components/job-panel/JobPanelProvider";
 
@@ -32,7 +32,7 @@ function JobList({ jobs }: { jobs: Job[] }) {
           </div>
           <div className="meta">
             {typeLabel(job.job_type)}
-            {job.area_sqm != null ? ` · ${job.area_sqm} m²` : ""} ·{" "}
+            {sizeSummary(job) ? ` · ${sizeSummary(job)}` : ""} ·{" "}
             {job.contractor ?? "—"} · ref {job.job_ref ?? "—"} ·{" "}
             {job.homeowner_name ?? "—"}
           </div>
@@ -44,9 +44,17 @@ function JobList({ jobs }: { jobs: Job[] }) {
   );
 }
 
-export function JobsClient({ jobs, crews }: { jobs: Job[]; crews: Crew[] }) {
+export function JobsClient({
+  jobs,
+  crews,
+  settings,
+}: {
+  jobs: Job[];
+  crews: Crew[];
+  settings: Settings;
+}) {
   return (
-    <JobPanelProvider jobs={jobs} crews={crews}>
+    <JobPanelProvider jobs={jobs} crews={crews} settings={settings}>
       <JobList jobs={jobs} />
     </JobPanelProvider>
   );

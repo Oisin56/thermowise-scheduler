@@ -1,5 +1,5 @@
 import { supabaseConfigured, missingSupabaseKeys } from "@/lib/env";
-import { getActiveJobs, getCrews } from "@/lib/data";
+import { getActiveJobs, getCrews, getSettings } from "@/lib/data";
 import { MissingKeysNotice } from "@/components/MissingKeysNotice";
 import { JobsClient } from "@/components/screens/JobsClient";
 
@@ -15,7 +15,11 @@ export default async function JobsPage() {
     );
   }
 
-  const [jobs, crews] = await Promise.all([getActiveJobs(), getCrews()]);
+  const [jobs, crews, settings] = await Promise.all([
+    getActiveJobs(),
+    getCrews(),
+    getSettings(),
+  ]);
 
   return (
     <>
@@ -24,7 +28,7 @@ export default async function JobsPage() {
         Colour shows how long a job has been waiting. Green under 2 weeks ·
         orange 2–6 weeks · red 6 weeks plus. Starred jobs come first.
       </p>
-      <JobsClient jobs={jobs} crews={crews} />
+      <JobsClient jobs={jobs} crews={crews} settings={settings} />
     </>
   );
 }

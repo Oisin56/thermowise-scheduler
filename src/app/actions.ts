@@ -51,9 +51,7 @@ export async function approveDraft(jobId: string) {
   const geo = await geocode(job.address_text, job.eircode);
 
   const settings = await getSettings();
-  const est =
-    job.est_hours ??
-    estimateHours(job.job_type as JobType | null, job.area_sqm, settings);
+  const est = job.est_hours ?? estimateHours(job, settings);
 
   const { error: upErr } = await supabase
     .from("jobs")
@@ -122,13 +120,17 @@ export async function addManualJob(formData: FormData) {
   const address_text = str(formData, "address_text");
   const eircode = str(formData, "eircode");
   const job_type = (str(formData, "job_type") ?? "attic") as JobType;
-  const area_sqm = num(formData, "area_sqm");
+  const house_count = num(formData, "house_count") ?? 1;
+  const attic_sqm = num(formData, "attic_sqm");
+  const walls_sqm = num(formData, "walls_sqm");
   const manualHours = num(formData, "est_hours");
+  const area_sqm = totalArea(attic_sqm, walls_sqm);
 
-  const est =
-    job_type === "new_build"
-      ? manualHours
-      : estimateHours(job_type, area_sqm, settings);
+  const auto = estimateHours(
+    { job_type, attic_sqm, walls_sqm, area_sqm, house_count },
+    settings,
+  );
+  const est = manualHours ?? auto;
 
   const confirm_with = defaultConfirmWith(
     job_type,
@@ -148,6 +150,9 @@ export async function addManualJob(formData: FormData) {
       address_text,
       eircode,
       job_type,
+      house_count,
+      attic_sqm,
+      walls_sqm,
       area_sqm,
       est_hours: est,
       confirm_with,
@@ -176,12 +181,16 @@ export async function updateJob(jobId: string, formData: FormData) {
   const settings = await getSettings();
 
   const job_type = (str(formData, "job_type") ?? "attic") as JobType;
-  const area_sqm = num(formData, "area_sqm");
+  const house_count = num(formData, "house_count") ?? 1;
+  const attic_sqm = num(formData, "attic_sqm");
+  const walls_sqm = num(formData, "walls_sqm");
   const manualHours = num(formData, "est_hours");
-  const est =
-    job_type === "new_build"
-      ? manualHours
-      : estimateHours(job_type, area_sqm, settings);
+  const area_sqm = totalArea(attic_sqm, walls_sqm);
+  const auto = estimateHours(
+    { job_type, attic_sqm, walls_sqm, area_sqm, house_count },
+    settings,
+  );
+  const est = manualHours ?? auto;
 
   const { error } = await supabase
     .from("jobs")
@@ -193,6 +202,9 @@ export async function updateJob(jobId: string, formData: FormData) {
       address_text: str(formData, "address_text"),
       eircode: str(formData, "eircode"),
       job_type,
+      house_count,
+      attic_sqm,
+      walls_sqm,
       area_sqm,
       est_hours: est,
       confirm_with: (str(formData, "confirm_with") ??
@@ -244,6 +256,45 @@ export async function scheduleJob(jobId: string, date: string) {
   revalidateAll();
 }
 
+export type ApplyAssignment = {
+  id: string;
+  date: string;
+  crew_id: string | null;
+};
+
+// Commit a plan proposed by the AI planner. Sets each job to 'scheduled' and
+// logs an event. Confirmed jobs are never touched.
+export async function applyPlan(
+  assignments: ApplyAssignment[],
+): Promise<{ scheduled: number }> {
+  const supabase = await createClient();
+  let scheduled = 0;
+
+  for (const a of assignments) {
+    if (!a?.id || !a?.date) continue;
+    const { data: job } = await supabase
+      .from("jobs")
+      .select("status")
+      .eq("id", a.id)
+      .single();
+    if (!job || job.status === "confirmed" || job.status === "done") continue;
+
+    const patch: Record<string, unknown> = {
+      scheduled_date: a.date,
+      status: "scheduled",
+    };
+    if (a.crew_id) patch.crew_id = a.crew_id;
+
+    const { error } = await supabase.from("jobs").update(patch).eq("id", a.id);
+    if (error) continue;
+    await logEvent(a.id, "status_change", `Scheduled for ${a.date} by the planner.`);
+    scheduled += 1;
+  }
+
+  revalidateAll();
+  return { scheduled };
+}
+
 export async function setStatus(jobId: string, status: JobStatus) {
   const supabase = await createClient();
   const patch: Record<string, unknown> = { status };
@@ -254,6 +305,39 @@ export async function setStatus(jobId: string, status: JobStatus) {
   if (error) throw new Error(error.message);
   await logEvent(jobId, "status_change", `Marked ${status}.`);
   revalidateAll();
+}
+
+// Re-run geocoding from the job's current address/eircode. Handy when the
+// saved pin is wrong (or after editing the address).
+export async function regeocodeJob(
+  jobId: string,
+): Promise<{ ok: boolean; message: string }> {
+  const supabase = await createClient();
+  const { data: job, error } = await supabase
+    .from("jobs")
+    .select("address_text, eircode")
+    .eq("id", jobId)
+    .single();
+  if (error || !job) throw new Error(error?.message ?? "Job not found");
+
+  const geo = await geocode(job.address_text, job.eircode);
+  if (!geo) {
+    return {
+      ok: false,
+      message:
+        "Couldn't find that address automatically. Drag the pin to the right spot instead.",
+    };
+  }
+
+  const { error: upErr } = await supabase
+    .from("jobs")
+    .update({ lat: geo.lat, lng: geo.lng })
+    .eq("id", jobId);
+  if (upErr) throw new Error(upErr.message);
+
+  await logEvent(jobId, "note", "Pin re-located from the address.");
+  revalidateAll();
+  return { ok: true, message: "Pin updated from the address." };
 }
 
 export async function updatePin(jobId: string, lat: number, lng: number) {
@@ -331,4 +415,11 @@ function num(fd: FormData, key: string): number | null {
   if (v == null || String(v).trim() === "") return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
+}
+
+// Total area kept in sync with the attic/walls breakdown (for reference and
+// backward compatibility with the legacy area_sqm column).
+function totalArea(attic: number | null, walls: number | null): number | null {
+  if (attic == null && walls == null) return null;
+  return (attic ?? 0) + (walls ?? 0);
 }

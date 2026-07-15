@@ -1,13 +1,21 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import type { Crew, Job, JobEvent } from "@/lib/types";
-import { ageDays, typeLabel, townLabel } from "@/lib/jobs";
+import type { Crew, Job, JobEvent, Settings } from "@/lib/types";
+import {
+  ageDays,
+  typeLabel,
+  townLabel,
+  sizeSummary,
+  estimateDays,
+  houseCount,
+} from "@/lib/jobs";
 import { fmtDate, fmtDateTime, inDaysISO, telHref } from "@/lib/format";
 import { StatusChip, NewBuildBadge } from "@/components/Chips";
 import {
   fetchJobEvents,
   logContact,
+  regeocodeJob,
   scheduleJob,
   setStatus,
   togglePriority,
@@ -17,11 +25,13 @@ import {
 export function JobDetailPanel({
   job,
   crews,
+  settings,
   onClose,
   onRequestPinDrag,
 }: {
   job: Job;
   crews: Crew[];
+  settings: Settings;
   onClose: () => void;
   onRequestPinDrag?: (jobId: string) => void;
 }) {
@@ -29,6 +39,7 @@ export function JobDetailPanel({
   const [isPending, startTransition] = useTransition();
   const [editing, setEditing] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [geoMsg, setGeoMsg] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const [schedDate, setSchedDate] = useState(
     job.scheduled_date ?? inDaysISO(1),
@@ -115,10 +126,21 @@ export function JobDetailPanel({
               <tbody>
                 <tr>
                   <td>Job</td>
+                  <td>{typeLabel(job.job_type)}</td>
+                </tr>
+                <tr>
+                  <td>Size</td>
+                  <td>{sizeSummary(job) || "—"}</td>
+                </tr>
+                <tr>
+                  <td>Effort</td>
                   <td>
-                    {typeLabel(job.job_type)}
-                    {job.area_sqm != null ? ` · ${job.area_sqm} m²` : ""}
-                    {job.est_hours != null ? ` · ~${job.est_hours} h` : ""}
+                    {job.est_hours != null
+                      ? `~${job.est_hours} h${(() => {
+                          const days = estimateDays(job.est_hours, settings);
+                          return days > 1 ? ` · ~${days} days (multi-day)` : "";
+                        })()}`
+                      : "—"}
                   </td>
                 </tr>
                 <tr>
@@ -223,19 +245,42 @@ export function JobDetailPanel({
               <option value="new_build">New build</option>
             </select>
 
-            <label className="field" htmlFor="d_area_sqm">
-              Area (m²)
+            <label className="field" htmlFor="d_house_count">
+              Number of houses
             </label>
             <input
-              id="d_area_sqm"
-              name="area_sqm"
+              id="d_house_count"
+              name="house_count"
+              type="number"
+              min="1"
+              step="1"
+              defaultValue={houseCount(job)}
+            />
+
+            <label className="field" htmlFor="d_attic_sqm">
+              Attic m² (total across houses)
+            </label>
+            <input
+              id="d_attic_sqm"
+              name="attic_sqm"
               type="number"
               step="any"
-              defaultValue={job.area_sqm ?? ""}
+              defaultValue={job.attic_sqm ?? ""}
+            />
+
+            <label className="field" htmlFor="d_walls_sqm">
+              Walls m² (total across houses)
+            </label>
+            <input
+              id="d_walls_sqm"
+              name="walls_sqm"
+              type="number"
+              step="any"
+              defaultValue={job.walls_sqm ?? ""}
             />
 
             <label className="field" htmlFor="d_est_hours">
-              Est. hours (new build: enter manually)
+              Est. hours (leave blank to auto-calculate)
             </label>
             <input
               id="d_est_hours"
@@ -377,17 +422,37 @@ export function JobDetailPanel({
           )}
         </div>
 
-        {onRequestPinDrag && job.lat != null && job.lng != null && (
+        {/* Location correction */}
+        <div className="m-actions">
           <button
             className="btn btn-ghost"
-            style={{ width: "100%", marginTop: 10 }}
-            onClick={() => {
-              onClose();
-              onRequestPinDrag(job.id);
-            }}
+            onClick={() =>
+              run(async () => {
+                setGeoMsg(null);
+                const r = await regeocodeJob(job.id);
+                setGeoMsg(r.message);
+              })
+            }
+            disabled={isPending}
           >
-            Correct pin on map
+            Re-locate from address
           </button>
+          {onRequestPinDrag && job.lat != null && job.lng != null && (
+            <button
+              className="btn btn-ghost"
+              onClick={() => {
+                onClose();
+                onRequestPinDrag(job.id);
+              }}
+            >
+              Correct pin on map
+            </button>
+          )}
+        </div>
+        {geoMsg && (
+          <p className="sub" style={{ marginTop: 6 }}>
+            {geoMsg}
+          </p>
         )}
 
         {/* Raw source email */}
