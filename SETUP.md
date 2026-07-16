@@ -133,9 +133,10 @@ That single token powers both the map and the address-to-pin geocoding.
    quotes). Leave `CLOUDMAILIN_WEBHOOK_SECRET` blank for now.
 3. Save the file, then run `npm run dev` and open <http://localhost:3000>.
 4. Log in with the email/password from step 3. You should see the app.
-5. Go to **Inbox**, click **"EnergyFirst job"** under "Try a sample", then
-   **Extract job** → a draft appears on the right → **Approve job**. It should
-   now show on **Jobs** and, once geocoded, on the **Map**.
+5. Go to **Inbox** → **"+ Add job manually"**, fill in a test job and **Add
+   job**. It should now show on **Jobs** and, once geocoded, on the **Map**.
+   (Forwarded emails arrive automatically once CloudMailin is set up in
+   section 8; developers can simulate one with `scripts/test-inbound.sh`.)
 
 ---
 

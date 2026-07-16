@@ -106,6 +106,26 @@ export async function clearQueryArchive(): Promise<{ cleared: number }> {
   return { cleared: data?.length ?? 0 };
 }
 
+// Permanently delete archived jobs (done + lost) and their event history.
+export async function clearJobArchive(): Promise<{ cleared: number }> {
+  const supabase = await createClient();
+  const { data: archived, error: selErr } = await supabase
+    .from("jobs")
+    .select("id")
+    .in("status", ["done", "lost"]);
+  if (selErr) throw new Error(selErr.message);
+
+  const ids = (archived ?? []).map((j) => j.id);
+  if (ids.length === 0) return { cleared: 0 };
+
+  await supabase.from("job_events").delete().in("job_id", ids);
+  const { error } = await supabase.from("jobs").delete().in("id", ids);
+  if (error) throw new Error(error.message);
+
+  revalidateAll();
+  return { cleared: ids.length };
+}
+
 // Contractor "date works for us" reply → one-tap mark the linked job confirmed.
 export async function confirmFromQuery(queryId: string, jobId: string) {
   const supabase = await createClient();

@@ -83,7 +83,7 @@ export type Settings = {
   base_lng: number;
 };
 
-// Shape returned by /api/extract for the AI extraction contract.
+// Shape returned by the AI extraction contract (used by the inbound pipeline).
 export type ExtractionResult = {
   is_job: boolean;
   summary: string | null;

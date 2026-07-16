@@ -3,10 +3,16 @@
 import { useRef, useState, useTransition } from "react";
 import { addManualJob } from "@/app/actions";
 
-export function ManualJobForm() {
-  const [open, setOpen] = useState(false);
+// The "job came in by phone" form. Rendered inside the Add-job modal on the
+// Inbox. Creates an approved job straight away and geocodes the address.
+export function ManualJobForm({
+  onDone,
+  onCancel,
+}: {
+  onDone: () => void;
+  onCancel: () => void;
+}) {
   const [isPending, startTransition] = useTransition();
-  const [done, setDone] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -17,10 +23,7 @@ export function ManualJobForm() {
     startTransition(async () => {
       try {
         await addManualJob(fd);
-        formRef.current?.reset();
-        setDone(true);
-        setTimeout(() => setDone(false), 3000);
-        setOpen(false);
+        onDone();
       } catch (e) {
         setErr(e instanceof Error ? e.message : "Couldn't save the job.");
       }
@@ -28,69 +31,65 @@ export function ManualJobForm() {
   }
 
   return (
-    <div className="card" style={{ marginTop: 18 }}>
-      <div
-        style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}
-      >
-        <div className="section-title" style={{ margin: 0 }}>
-          Phone-call job
-        </div>
-        <button
-          className="btn btn-ghost"
-          style={{ marginLeft: "auto" }}
-          onClick={() => setOpen((o) => !o)}
-        >
-          {open ? "Close" : "Add job by hand"}
-        </button>
-      </div>
-      <p className="sub" style={{ marginTop: 6 }}>
-        For jobs that come in by phone. This creates an approved job straight
-        away and geocodes the address.
+    <form ref={formRef} className="manual-form">
+      <p className="sub" style={{ marginBottom: 12 }}>
+        Adds an approved job straight away and geocodes the address for the map.
       </p>
 
-      {done && (
-        <div
-          className="warn-banner"
-          style={{ background: "#e3f3e9", borderColor: "var(--green)" }}
-        >
-          Job added — see it on the Jobs list and Map.
-        </div>
-      )}
+      {err && <div className="error">{err}</div>}
 
-      {open && (
-        <form ref={formRef}>
-          {err && <div className="error">{err}</div>}
-
+      <div className="form-grid">
+        <div className="fg">
           <label className="field" htmlFor="m_contractor">
             Contractor
           </label>
-          <input id="m_contractor" name="contractor" placeholder="e.g. EnergyFirst OSS" />
+          <input
+            id="m_contractor"
+            name="contractor"
+            placeholder="e.g. EnergyFirst OSS"
+          />
+        </div>
 
+        <div className="fg">
           <label className="field" htmlFor="m_job_ref">
             Job reference
           </label>
           <input id="m_job_ref" name="job_ref" placeholder="e.g. EF-2500" />
+        </div>
 
+        <div className="fg">
           <label className="field" htmlFor="m_homeowner_name">
             Homeowner name
           </label>
           <input id="m_homeowner_name" name="homeowner_name" />
+        </div>
 
+        <div className="fg">
           <label className="field" htmlFor="m_homeowner_phone">
             Homeowner phone
           </label>
           <input id="m_homeowner_phone" name="homeowner_phone" type="tel" />
+        </div>
 
+        <div className="fg span-2">
           <label className="field" htmlFor="m_address_text">
             Address
           </label>
-          <input id="m_address_text" name="address_text" placeholder="Street, town, county" />
+          <input
+            id="m_address_text"
+            name="address_text"
+            placeholder="Street, town, county"
+          />
+        </div>
 
+        <div className="fg">
           <label className="field" htmlFor="m_eircode">
             Eircode
           </label>
           <input id="m_eircode" name="eircode" placeholder="e.g. R42 K2W8" />
+        </div>
 
+        <div className="fg">
           <label className="field" htmlFor="m_job_type">
             Job type
           </label>
@@ -101,7 +100,9 @@ export function ManualJobForm() {
             <option value="attic_storage">Attic (storage)</option>
             <option value="new_build">New build</option>
           </select>
+        </div>
 
+        <div className="fg">
           <label className="field" htmlFor="m_house_count">
             Number of houses
           </label>
@@ -113,41 +114,55 @@ export function ManualJobForm() {
             step="1"
             defaultValue={1}
           />
+        </div>
 
-          <label className="field" htmlFor="m_attic_sqm">
-            Attic m² (total across houses)
-          </label>
-          <input id="m_attic_sqm" name="attic_sqm" type="number" step="any" />
-
-          <label className="field" htmlFor="m_walls_sqm">
-            Walls m² (total across houses)
-          </label>
-          <input id="m_walls_sqm" name="walls_sqm" type="number" step="any" />
-
+        <div className="fg">
           <label className="field" htmlFor="m_est_hours">
-            Est. hours (leave blank to auto-calculate)
+            Est. hours (blank = auto)
           </label>
           <input id="m_est_hours" name="est_hours" type="number" step="any" />
+        </div>
 
-          <div style={{ marginTop: 16 }}>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={submit}
-              disabled={isPending}
-            >
-              {isPending ? (
-                <>
-                  <span className="spin" />
-                  Saving…
-                </>
-              ) : (
-                "Add job"
-              )}
-            </button>
-          </div>
-        </form>
-      )}
-    </div>
+        <div className="fg">
+          <label className="field" htmlFor="m_attic_sqm">
+            Attic m² (total)
+          </label>
+          <input id="m_attic_sqm" name="attic_sqm" type="number" step="any" />
+        </div>
+
+        <div className="fg">
+          <label className="field" htmlFor="m_walls_sqm">
+            Walls m² (total)
+          </label>
+          <input id="m_walls_sqm" name="walls_sqm" type="number" step="any" />
+        </div>
+      </div>
+
+      <div className="modal-actions">
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={onCancel}
+          disabled={isPending}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={submit}
+          disabled={isPending}
+        >
+          {isPending ? (
+            <>
+              <span className="spin" />
+              Saving…
+            </>
+          ) : (
+            "Add job"
+          )}
+        </button>
+      </div>
+    </form>
   );
 }
