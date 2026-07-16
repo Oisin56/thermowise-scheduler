@@ -280,3 +280,4 @@ saved as a query so nothing is ever lost.
   `.next` automatically), then **Redeploy**. The included `vercel.json` should
   make this automatic, so also confirm your latest code (with `vercel.json`) was
   pushed to GitHub.
+new to the crew
