@@ -8,7 +8,7 @@ export type IngestResult =
 
 /**
  * The single email → inbox pipeline, shared by the manual paste box and the
- * Postmark inbound webhook. Classifies the email with Claude and lands it as a
+ * CloudMailin inbound webhook. Classifies the email with Claude and lands it as a
  * DRAFT job (status 'received', never auto-approved) or as a query. Keeps the
  * full raw message. Throws if extraction fails so the caller can decide how to
  * recover.

@@ -10,7 +10,7 @@ export const env = {
   anthropicApiKey: process.env.ANTHROPIC_API_KEY ?? "",
   // Mapbox token is the one browser-side secret, so expose it explicitly.
   mapboxToken: process.env.NEXT_PUBLIC_MAPBOX_TOKEN ?? "",
-  postmarkWebhookSecret: process.env.POSTMARK_WEBHOOK_SECRET ?? "",
+  cloudmailinWebhookSecret: process.env.CLOUDMAILIN_WEBHOOK_SECRET ?? "",
 };
 
 export type MissingKey = {
@@ -51,7 +51,7 @@ export function serviceRoleConfigured(): boolean {
   return env.supabaseServiceRoleKey.length > 0;
 }
 
-/** Postmark webhook needs a shared secret to authenticate incoming requests. */
-export function postmarkConfigured(): boolean {
-  return env.postmarkWebhookSecret.length > 0;
+/** CloudMailin webhook needs a shared secret to authenticate incoming requests. */
+export function cloudmailinConfigured(): boolean {
+  return env.cloudmailinWebhookSecret.length > 0;
 }

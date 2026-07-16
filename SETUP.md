@@ -70,15 +70,18 @@ This creates the tables the app needs.
    project, select **all** of its text, and copy it.
 4. Paste it into the SQL Editor box.
 5. Click **Run** (bottom right). You should see **Success. No rows returned**.
-6. Now run the next migration the same way: **New query**, open
-   `supabase/migrations/002_multihouse.sql`, copy all of it, paste, **Run**.
+6. Now run the remaining migrations the same way, in order: **New query**, open
+   `supabase/migrations/002_multihouse.sql`, copy all, paste, **Run**; then do
+   the same with `supabase/migrations/003_processed_emails.sql`.
    (Always run any new `supabase/migrations/*.sql` files in number order.)
 
 That's it — the tables, a default settings row, and "Crew 1" now exist.
 
-> **Already set up from before?** Just run the new file
-> `supabase/migrations/002_multihouse.sql` (step 6) — it adds the multi-house
-> columns without disturbing your existing data.
+> **Already set up from before?** Just run the new files
+> `supabase/migrations/002_multihouse.sql` and
+> `supabase/migrations/003_processed_emails.sql` (step 6) — they add the
+> multi-house columns and the email de-duplication table without disturbing your
+> existing data.
 
 > If you ever need to change the database structure, don't edit it by hand in
 > the dashboard — a developer adds a new file in `supabase/migrations/` instead.
@@ -127,7 +130,7 @@ That single token powers both the map and the address-to-pin geocoding.
 1. In the project folder, make a copy of `.env.example` and name the copy
    `.env.local`.
 2. Open `.env.local` and paste each value in after the `=` sign (no spaces, no
-   quotes). Leave `POSTMARK_WEBHOOK_SECRET` blank for now.
+   quotes). Leave `CLOUDMAILIN_WEBHOOK_SECRET` blank for now.
 3. Save the file, then run `npm run dev` and open <http://localhost:3000>.
 4. Log in with the email/password from step 3. You should see the app.
 5. Go to **Inbox**, click **"EnergyFirst job"** under "Try a sample", then
@@ -159,7 +162,7 @@ Vercel hosts the app for free.
    | `ANTHROPIC_API_KEY` | your Anthropic key |
    | `NEXT_PUBLIC_MAPBOX_TOKEN` | your Mapbox token |
 
-   Add `POSTMARK_WEBHOOK_SECRET` too if you're setting up email forwarding now
+   Add `CLOUDMAILIN_WEBHOOK_SECRET` too if you're setting up email forwarding now
    (see section 8) — otherwise you can add it later and redeploy.
 
 6. Click **Deploy** and wait ~2 minutes.
@@ -171,75 +174,79 @@ Vercel hosts the app for free.
 
 ---
 
-## 8. Connect the email inbox (Postmark) — optional but recommended
+## 8. Connect the email inbox (CloudMailin) — optional but recommended
 
 This makes forwarded emails land in the app's Inbox **automatically** (same AI
 reading as the paste box). Until you do this, you can still paste emails in by
 hand — this just automates it.
 
-> ⏳ **Start this early:** Postmark reviews new accounts and it can take a few
-> hours to be approved for sending/receiving. Sign up before you need it.
+CloudMailin gives you an email address; anything sent to it is posted straight
+into your app.
 
 ### 8a. Pick a secret
 
 Make up a long random password (e.g. mash the keyboard, 30+ characters) — this
 stops strangers from posting fake emails to your app. Save it in your notes as
-`POSTMARK_WEBHOOK_SECRET`.
+`CLOUDMAILIN_WEBHOOK_SECRET`.
 
 Add it to your environment variables:
-- **Locally:** add a line to `.env.local` → `POSTMARK_WEBHOOK_SECRET=your-secret`
+- **Locally:** add a line to `.env.local` → `CLOUDMAILIN_WEBHOOK_SECRET=your-secret`
 - **On Vercel:** Project → **Settings → Environment Variables** → add
-  `POSTMARK_WEBHOOK_SECRET` with the same value, then **Redeploy**.
+  `CLOUDMAILIN_WEBHOOK_SECRET` with the same value, then **Redeploy**.
 
 You'll also need `SUPABASE_SERVICE_ROLE_KEY` set on Vercel (it should already be
 from step 7) — the webhook uses it to save jobs without a login.
 
-### 8b. Create a Postmark server with an inbound stream
+### 8b. Create a CloudMailin address
 
-1. Go to <https://postmarkapp.com> and sign up / log in.
-2. Click **Servers → Create Server**, name it `Thermowise`, and create it.
-3. Open the server and click the **Inbound** stream (Postmark creates a Default
-   Inbound stream automatically).
-4. Find the **inbound email address** — it looks like
-   `abc123...@inbound.postmarkapp.com`. Copy it into your notes; this is the
-   address you'll forward emails to.
+1. Go to <https://www.cloudmailin.com> and sign up / log in.
+2. Click **Add an Address** (or **New Address**). CloudMailin gives you an
+   **inbound email address** that looks like
+   `something@cloudmailin.net`. Copy it into your notes; this is the address
+   you'll forward your job emails to.
 
-### 8c. Point Postmark at your app
+### 8c. Set the format to JSON and point it at your app
 
-1. Still on the **Inbound** stream, find **Settings → Webhook** (the "Inbound
-   webhook URL" field).
-2. Set it to your deployed app's webhook, with your secret on the end:
+On the address's settings page:
+
+1. Set the **POST format** to **JSON** (CloudMailin also labels this "JSON
+   (Normalized)"). This is what the app expects.
+2. Set the **Target URL** (also called the "POST target" or "message URL") to
+   your deployed app's webhook, with your secret on the end:
 
    ```
-   https://YOUR-APP.vercel.app/api/postmark?token=YOUR-SECRET
+   https://YOUR-APP.vercel.app/api/inbound?token=YOUR-SECRET
    ```
 
    Replace `YOUR-APP` with your Vercel domain and `YOUR-SECRET` with the value
    from step 8a.
-3. Save. Postmark has a **"Check"** / send-test button — use it; you should get
-   a success (HTTP 200) response.
+3. Save. CloudMailin has a **"Send a test"** button — use it; you should get a
+   success (HTTP 200) response in its delivery log.
 
-### 8d. Forward your jobs email to Postmark
+### 8d. Forward your jobs email to CloudMailin
 
 In the email account where contractor jobs currently arrive (e.g. Gmail /
-Outlook), set up **auto-forwarding** to the inbound address from step 8b:
+Outlook), set up **auto-forwarding** to the CloudMailin address from step 8b:
 
 - **Gmail:** Settings → **Forwarding and POP/IMAP** → **Add a forwarding
-  address** → paste the inbound address → confirm. Then create a **Filter**
+  address** → paste the CloudMailin address → confirm. Then create a **Filter**
   (e.g. from your contractors, or "all mail") with the action **Forward it to**
   that address.
 - **Outlook:** Settings → **Mail → Forwarding**, or set up a Rule that forwards
-  matching mail to the inbound address.
+  matching mail to the CloudMailin address.
 
 ### 8e. Test it
 
-Forward (or send) a real job email to the inbound address. Within a few seconds
-it should appear in the app's **Inbox** — as a draft to approve if it's a job,
-or as a query if it's a question. If the AI can't read it, it's still saved as a
-query so nothing is ever lost.
+Forward (or send) a real job email to the CloudMailin address. Within a few
+seconds it should appear in the app's **Inbox** — as a draft to approve if it's
+a job, or as a query if it's a question. If the AI can't read it, it's still
+saved as a query so nothing is ever lost.
 
 > **How it stays private:** the app only accepts webhook posts that include your
 > exact secret token, so nobody can inject fake jobs.
+>
+> **Developers:** you can test the route without a real email using the script
+> at `scripts/test-inbound.sh` (see the comment at the top of that file).
 
 ---
 
@@ -258,12 +265,13 @@ query so nothing is ever lost.
 - **A job approved but has no map pin** → the address couldn't be found
   automatically. Open the job, and once it's on the map you can drag its pin to
   the right spot (the correction is saved).
-- **Forwarded emails aren't showing up** → in Postmark, open the Inbound stream
-  and check the **Activity** log for errors. A `401 Unauthorized` means the
-  `token=` in the webhook URL doesn't match `POSTMARK_WEBHOOK_SECRET` on Vercel.
-  A `503` means `POSTMARK_WEBHOOK_SECRET` or `SUPABASE_SERVICE_ROLE_KEY` isn't
-  set on Vercel (add them, then Redeploy). Also confirm your email account is
-  actually forwarding to the inbound address.
+- **Forwarded emails aren't showing up** → in CloudMailin, open the address and
+  check its **delivery / activity log** for errors. A `401 Unauthorized` means
+  the `token=` in the Target URL doesn't match `CLOUDMAILIN_WEBHOOK_SECRET` on
+  Vercel. A `503` means `CLOUDMAILIN_WEBHOOK_SECRET` or
+  `SUPABASE_SERVICE_ROLE_KEY` isn't set on Vercel (add them, then Redeploy).
+  Also confirm the address's **POST format** is set to **JSON**, and that your
+  email account is actually forwarding to the CloudMailin address.
 - **Vercel error: "No Output Directory named 'public' found"** → Vercel isn't
   using the Next.js preset. In the Vercel project go to **Settings → Build &
   Deployment → Framework Settings**, set **Framework Preset** to **Next.js**,

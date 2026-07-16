@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { anthropicConfigured, supabaseConfigured } from "@/lib/env";
 import { ingestEmail } from "@/lib/ingest";
 
-// Manual paste-to-extract. Same pipeline the Postmark webhook uses. Results
+// Manual paste-to-extract. Same pipeline the CloudMailin webhook uses. Results
 // ALWAYS land as drafts (status 'received') or queries — never auto-approved.
 export async function POST(request: Request) {
   if (!supabaseConfigured()) {

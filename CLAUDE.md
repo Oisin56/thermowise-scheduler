@@ -20,8 +20,8 @@ the design spec for look, feel, and interaction patterns.
 - **Next.js (App Router) on Vercel**, TypeScript
 - **Supabase**: Postgres + Auth (single email/password login for v1). Schema lives in
   SQL migration files in the repo — never edit schema via dashboard.
-- **Postmark inbound** webhook for email ingestion (v1 interim: owner auto-forwards
-  from his existing inbox to the Postmark inbound address; custom MX on
+- **CloudMailin inbound** webhook for email ingestion (v1 interim: owner auto-forwards
+  from his existing inbox to the CloudMailin address; custom MX on
   thermowise.ie comes later)
 - **Mapbox**: GL JS (map), Geocoding (Eircode/address → lat/lng, pin draggable to
   correct), Directions/Matrix (routes + drive times)
@@ -164,7 +164,7 @@ full-sheet on mobile. Contains:
 
 ## AI integration (two server routes)
 
-### `/api/extract` (used by Postmark webhook AND manual paste)
+### `/api/extract` (manual paste) and `/api/inbound` (CloudMailin webhook) share one pipeline
 Claude Sonnet classifies job vs query and returns strict JSON:
 contractor, job_ref, homeowner, phone, address, eircode, job_type, sqm,
 confirm_with suggestion, summary. Then geocode via Mapbox (NOT the LLM). Queries:
@@ -210,8 +210,8 @@ banner on Jobs, Map, and Calendar.
    deploy walking skeleton to Vercel.
 2. Jobs list + manual job form + Settings. App is already usable.
 3. `/api/extract` + Inbox with paste-to-extract + approve flow + queries.
-4. Postmark inbound webhook → same extract path. (Postmark account approval takes
-   hours — request it before starting stage 3.)
+4. CloudMailin inbound webhook (`/api/inbound`) → same extract path, with
+   Message-ID de-duplication.
 5. Map: Mapbox pins with full status/age encoding + geocode-on-approve + pin drag.
 6. Calendar view.
 7. `/api/plan` chat + Apply, with Matrix drive times.
@@ -230,7 +230,7 @@ building it.
 
 `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
 `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`, `NEXT_PUBLIC_MAPBOX_TOKEN`,
-`POSTMARK_WEBHOOK_SECRET`. All in Vercel + `.env.local`; `.env*` gitignored.
+`CLOUDMAILIN_WEBHOOK_SECRET`. All in Vercel + `.env.local`; `.env*` gitignored.
 
 ## Open items (get from the owner, don't guess)
 
