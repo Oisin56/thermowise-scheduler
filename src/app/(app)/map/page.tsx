@@ -30,7 +30,8 @@ export default async function MapPage() {
       <h2>Map &amp; planning</h2>
       <p className="sub">
         Dot colour = waiting time. A dark ring means scheduled; blue means
-        confirmed. ★ marks a priority job. Tap a pin to open the job.
+        confirmed. ★ marks a priority job. Tap a pin to open the job, or pick a
+        day to see that day&apos;s driving route from Birr.
       </p>
       <MapClient
         jobs={jobs}
