@@ -1,24 +1,49 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { applyPlan, type ApplyAssignment } from "@/app/actions";
+import {
+  applyPlan,
+  saveRuleFromChat,
+  type ApplyAssignment,
+} from "@/app/actions";
 
 type Msg =
   | { role: "user"; content: string }
-  | { role: "assistant"; content: string; assignments?: ApplyAssignment[] }
+  | {
+      role: "assistant";
+      content: string;
+      assignments?: ApplyAssignment[];
+      suggestedRule?: string | null;
+    }
   | { role: "error"; content: string };
 
 const INTRO =
   'I can see every job, its age and location. Try: "Plan next week" or "What should I do about the oldest jobs?"';
 
-export function PlanningChat({ aiReady }: { aiReady: boolean }) {
-  const [messages, setMessages] = useState<Msg[]>([
-    { role: "assistant", content: INTRO },
-  ]);
+export function PlanningChat({
+  aiReady,
+  initialMessages = [],
+  activeRuleCount = 0,
+}: {
+  aiReady: boolean;
+  initialMessages?: { role: "user" | "assistant"; content: string }[];
+  activeRuleCount?: number;
+}) {
+  const [messages, setMessages] = useState<Msg[]>(
+    initialMessages.length > 0
+      ? initialMessages.map((m) => ({ role: m.role, content: m.content }))
+      : [{ role: "assistant", content: INTRO }],
+  );
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [appliedIdx, setAppliedIdx] = useState<Set<number>>(new Set());
+  const [savedRuleIdx, setSavedRuleIdx] = useState<Set<number>>(new Set());
+  const [dismissedRuleIdx, setDismissedRuleIdx] = useState<Set<number>>(
+    new Set(),
+  );
+  const [ruleCount, setRuleCount] = useState(activeRuleCount);
   const logRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
 
@@ -33,15 +58,6 @@ export function PlanningChat({ aiReady }: { aiReady: boolean }) {
     if (!q || busy) return;
     setInput("");
 
-    // Build the history to send (only real user/assistant turns).
-    const priorTurns = messages
-      .filter((m) => m.role === "user" || m.role === "assistant")
-      .map((m) => ({ role: m.role, content: m.content })) as {
-      role: "user" | "assistant";
-      content: string;
-    }[];
-    const history = [...priorTurns, { role: "user" as const, content: q }];
-
     setMessages((prev) => [...prev, { role: "user", content: q }]);
     setBusy(true);
     scrollDown();
@@ -50,7 +66,7 @@ export function PlanningChat({ aiReady }: { aiReady: boolean }) {
       const res = await fetch("/api/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ history }),
+        body: JSON.stringify({ message: q }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error ?? "Planning failed.");
@@ -60,6 +76,8 @@ export function PlanningChat({ aiReady }: { aiReady: boolean }) {
           role: "assistant",
           content: data.reply ?? "Here's a suggestion.",
           assignments: (data.assignments ?? []) as ApplyAssignment[],
+          suggestedRule:
+            typeof data.suggested_rule === "string" ? data.suggested_rule : null,
         },
       ]);
     } catch (e) {
@@ -103,19 +121,24 @@ export function PlanningChat({ aiReady }: { aiReady: boolean }) {
     }
   }
 
+  async function saveRule(idx: number, text: string) {
+    try {
+      await saveRuleFromChat(text);
+      setSavedRuleIdx((prev) => new Set(prev).add(idx));
+      setRuleCount((n) => n + 1);
+      router.refresh();
+    } catch {
+      // leave the chip so the user can retry
+    }
+  }
+
   return (
     <div className="card chat">
-      <div
-        style={{
-          fontFamily: "var(--disp)",
-          fontWeight: 700,
-          fontSize: 15,
-          textTransform: "uppercase",
-          letterSpacing: ".04em",
-          marginBottom: 8,
-        }}
-      >
-        Planning assistant
+      <div className="chat-head">
+        <div className="chat-title">Planning assistant</div>
+        <Link href="/settings" className="rules-indicator" title="Manage planner rules">
+          {ruleCount} rule{ruleCount === 1 ? "" : "s"}
+        </Link>
       </div>
 
       <div className="chat-log" ref={logRef}>
@@ -133,6 +156,7 @@ export function PlanningChat({ aiReady }: { aiReady: boolean }) {
               </div>
             );
           const assignments = m.assignments ?? [];
+          const rule = m.suggestedRule;
           return (
             <div key={i} className="msg ai">
               {m.content}
@@ -150,6 +174,40 @@ export function PlanningChat({ aiReady }: { aiReady: boolean }) {
                 <button className="btn btn-ghost apply" disabled>
                   Applied ✓
                 </button>
+              )}
+              {rule && !dismissedRuleIdx.has(i) && (
+                <div className="rule-chip">
+                  {savedRuleIdx.has(i) ? (
+                    <span className="rule-chip-saved">
+                      ✓ Saved as a standing rule
+                    </span>
+                  ) : (
+                    <>
+                      <span className="rule-chip-text">
+                        Save as standing rule: &ldquo;{rule}&rdquo;
+                      </span>
+                      <div className="rule-chip-actions">
+                        <button
+                          className="btn btn-primary"
+                          onClick={() => saveRule(i, rule)}
+                          disabled={busy}
+                        >
+                          Save
+                        </button>
+                        <button
+                          className="btn btn-ghost"
+                          onClick={() =>
+                            setDismissedRuleIdx((prev) =>
+                              new Set(prev).add(i),
+                            )
+                          }
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
               )}
             </div>
           );

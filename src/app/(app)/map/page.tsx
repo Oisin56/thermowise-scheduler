@@ -3,7 +3,13 @@ import {
   missingSupabaseKeys,
   anthropicConfigured,
 } from "@/lib/env";
-import { getActiveJobs, getCrews, getSettings } from "@/lib/data";
+import {
+  getActiveJobs,
+  getActivePlannerRules,
+  getCrews,
+  getRecentPlannerMessages,
+  getSettings,
+} from "@/lib/data";
 import { MissingKeysNotice } from "@/components/MissingKeysNotice";
 import { MapClient } from "@/components/screens/MapClient";
 
@@ -19,11 +25,18 @@ export default async function MapPage() {
     );
   }
 
-  const [jobs, settings, crews] = await Promise.all([
-    getActiveJobs(),
-    getSettings(),
-    getCrews(),
-  ]);
+  const [jobs, settings, crews, plannerMessages, activeRules] =
+    await Promise.all([
+      getActiveJobs(),
+      getSettings(),
+      getCrews(),
+      getRecentPlannerMessages(20),
+      getActivePlannerRules(),
+    ]);
+  const plannerHistory = plannerMessages.map((m) => ({
+    role: m.role,
+    content: m.content,
+  }));
 
   return (
     <>
@@ -38,6 +51,8 @@ export default async function MapPage() {
         settings={settings}
         crews={crews}
         aiReady={anthropicConfigured()}
+        plannerHistory={plannerHistory}
+        activeRuleCount={activeRules.length}
       />
     </>
   );

@@ -44,6 +44,12 @@ export type Job = {
   completed_at: string | null;
   notes: string | null;
   raw_message: string | null;
+  // Batch ingestion (migration 005). Null on single-job emails / manual entry.
+  batch_id: string | null;
+  batch_source: string | null;
+  needs_attention: boolean;
+  attention_reason: string | null;
+  duplicate_of: string | null;
 };
 
 export type Query = {
@@ -72,6 +78,21 @@ export type Crew = {
   active: boolean;
 };
 
+export type PlannerRule = {
+  id: string;
+  rule_text: string;
+  active: boolean;
+  source: "manual" | "from_chat";
+  created_at: string;
+};
+
+export type PlannerMessage = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  created_at: string;
+};
+
 export type Settings = {
   id: number;
   day_capacity_hours: number;
@@ -83,21 +104,42 @@ export type Settings = {
   base_lng: number;
 };
 
-// Shape returned by the AI extraction contract (used by the inbound pipeline).
-export type ExtractionResult = {
-  is_job: boolean;
+// ---------------------------------------------------------------------------
+// AI extraction contract (used by the inbound pipeline). One email can yield
+// MANY jobs (from a spreadsheet/PDF) plus zero-or-more queries, so extraction
+// returns arrays. A plain single-job email is just an array of one.
+// ---------------------------------------------------------------------------
+
+export type ExtractedJob = {
   summary: string | null;
   contractor: string | null;
   job_ref: string | null;
   homeowner: string | null;
   phone: string | null;
   address: string | null;
-  town: string | null;
   eircode: string | null;
   job_type: JobType | null;
   sqm: number | null;
-  house_count: number | null;
+  house_count: number;
   attic_sqm: number | null;
   walls_sqm: number | null;
   confirm_with: ConfirmWith | null;
+  // The model flags rows it couldn't fully resolve; we also flag rows with no
+  // address AND no eircode ourselves. Never dropped — surfaced for review.
+  needs_attention: boolean;
+  attention_reason: string | null;
+  // Where this job came from within the source (e.g. the spreadsheet row), so
+  // it can be appended to raw_message for full inspectability.
+  source_row: string | null;
+};
+
+export type ExtractedQuery = {
+  summary: string;
+  job_ref: string | null; // links the query to an existing job when possible
+  is_confirmation: boolean; // "that date works" style reply
+};
+
+export type ExtractionBatch = {
+  jobs: ExtractedJob[];
+  queries: ExtractedQuery[];
 };

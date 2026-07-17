@@ -1,11 +1,47 @@
 import { NextResponse } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { anthropicConfigured, supabaseConfigured } from "@/lib/env";
 import { planSchedule, type ChatMessage } from "@/lib/anthropic";
 import { driveTimeMatrix, type MatrixPoint } from "@/lib/mapbox";
-import { getCrews, getSettings } from "@/lib/data";
+import {
+  getActivePlannerRules,
+  getCrews,
+  getRecentPlannerMessages,
+  getSettings,
+} from "@/lib/data";
 import { ageDays, effectiveAreas, estimateDays, houseCount, townLabel } from "@/lib/jobs";
 import type { Job } from "@/lib/types";
+
+// Best-effort chat persistence — ignored if migration 004 hasn't been run.
+async function persistMessage(
+  supabase: SupabaseClient,
+  role: "user" | "assistant",
+  content: string,
+): Promise<void> {
+  try {
+    await supabase.from("planner_messages").insert({ role, content });
+  } catch {
+    /* table may not exist yet; continuity is a nice-to-have */
+  }
+}
+
+// Turn stored history into a clean user/assistant-alternating sequence that
+// starts with a user turn and ends with an assistant turn, so we can safely
+// append the new user message for the Anthropic call.
+function alternating(msgs: ChatMessage[]): ChatMessage[] {
+  const out: ChatMessage[] = [];
+  for (const m of msgs) {
+    if (out.length === 0 && m.role !== "user") continue;
+    if (out.length > 0 && out[out.length - 1].role === m.role) {
+      out[out.length - 1] = m;
+      continue;
+    }
+    out.push(m);
+  }
+  if (out.length > 0 && out[out.length - 1].role === "user") out.pop();
+  return out;
+}
 
 // The planning chat. Gathers context (jobs, crews, settings, calendar, drive
 // times) and asks Claude for a proposed plan. It ONLY proposes — a human taps
@@ -30,32 +66,36 @@ export async function POST(request: Request) {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
 
-  let history: ChatMessage[] = [];
+  let message = "";
   try {
     const body = await request.json();
-    if (Array.isArray(body?.history)) {
-      history = body.history
-        .filter(
-          (m: unknown) =>
-            m &&
-            typeof (m as ChatMessage).content === "string" &&
-            ((m as ChatMessage).role === "user" ||
-              (m as ChatMessage).role === "assistant"),
-        )
-        .slice(-12);
-    }
+    message = String(body?.message ?? "").trim();
   } catch {
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
-  if (history.length === 0 || history[history.length - 1].role !== "user") {
+  if (!message) {
     return NextResponse.json({ error: "Ask the planner something." }, { status: 400 });
   }
 
-  const [{ data: jobsData }, crews, settings] = await Promise.all([
-    supabase.from("jobs").select("*").order("received_at", { ascending: true }),
-    getCrews(),
-    getSettings(),
-  ]);
+  const [{ data: jobsData }, crews, settings, activeRules, recentMessages] =
+    await Promise.all([
+      supabase.from("jobs").select("*").order("received_at", { ascending: true }),
+      getCrews(),
+      getSettings(),
+      getActivePlannerRules(),
+      getRecentPlannerMessages(20),
+    ]);
+
+  // Continuity: prior chat (from the DB) + the new user message.
+  const history: ChatMessage[] = [
+    ...alternating(
+      recentMessages.map((m) => ({ role: m.role, content: m.content })),
+    ),
+    { role: "user", content: message },
+  ];
+
+  // Persist the user's turn now (before the model call).
+  await persistMessage(supabase, "user", message);
 
   const jobs = (jobsData ?? []) as Job[];
   // Plan over jobs that are on the board: approved / scheduled / confirmed.
@@ -117,6 +157,7 @@ export async function POST(request: Request) {
       history,
       context.today,
       new Date().toLocaleDateString("en-IE", { weekday: "long" }),
+      activeRules.map((r) => r.rule_text),
     );
 
     // Guard rail: never allow the planner to move a confirmed job.
@@ -127,6 +168,9 @@ export async function POST(request: Request) {
     result.assignments = result.assignments.filter(
       (a) => validIds.has(a.id) && !confirmedIds.has(a.id),
     );
+
+    // Persist the assistant's reply for continuity next session.
+    await persistMessage(supabase, "assistant", result.reply);
 
     return NextResponse.json(result);
   } catch (e) {

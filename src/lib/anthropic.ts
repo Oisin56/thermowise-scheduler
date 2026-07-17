@@ -1,71 +1,97 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { env } from "@/lib/env";
-import type { ConfirmWith, JobType } from "@/lib/types";
-
-// The strict shape we ask Claude to return. Coordinates are NOT requested —
-// geocoding happens later via Mapbox on approval.
-export type ExtractionJson = {
-  is_job: boolean;
-  summary: string | null;
-  contractor: string | null;
-  job_ref: string | null;
-  homeowner: string | null;
-  phone: string | null;
-  address: string | null;
-  eircode: string | null;
-  job_type: JobType | null;
-  sqm: number | null;
-  house_count: number; // number of houses in the allocation (1 unless stated)
-  attic_sqm: number | null; // cumulative attic m² across all houses
-  walls_sqm: number | null; // cumulative walls m² across all houses
-  confirm_with: ConfirmWith | null;
-  // Query-only helpers:
-  is_confirmation: boolean; // contractor/homeowner "that date works" reply
-};
+import type {
+  ExtractedJob,
+  ExtractedQuery,
+  ExtractionBatch,
+  JobType,
+} from "@/lib/types";
 
 const MODEL = "claude-sonnet-4-6";
 
-const SYSTEM = `You triage emails for Thermowise Insulations, an Irish attic and cavity-wall insulation SUBCONTRACTOR based in Birr, Co. Offaly. Jobs are allocated to them by upstream one-stop-shop contractors (EnergyFirst-type companies).
+const EXTRACT_SYSTEM = `You triage inbound email for Thermowise Insulations, an Irish attic and cavity-wall insulation SUBCONTRACTOR based in Birr, Co. Offaly. Jobs are allocated to them by upstream one-stop-shop contractors (EnergyFirst-type companies).
 
-Classify the email and extract structured data. Respond with ONLY valid JSON — no markdown fences, no preamble, no commentary.
+You receive one email. It may contain: a single job in the body; MANY jobs in an attached spreadsheet or PDF (a dozen addresses is normal); a non-job message (a question, chaser, or a "that date works" reply); or a mix. Extract every job and every non-job message.
 
-Return exactly this shape:
+Respond with ONLY valid JSON — no markdown fences, no preamble, no commentary — in exactly this shape:
 {
-  "is_job": true | false,
-  "summary": "one short line describing the email",
-  "contractor": "sending company name or null",
-  "job_ref": "the sender's job reference or null",
-  "homeowner": "homeowner full name or null",
-  "phone": "homeowner phone or null",
-  "address": "full postal address of the property or null",
-  "eircode": "Irish eircode or null",
-  "job_type": "attic" | "walls" | "both" | "attic_storage" | "new_build" | null,
-  "sqm": number or null,
-  "house_count": number,
-  "attic_sqm": number or null,
-  "walls_sqm": number or null,
-  "confirm_with": "homeowner" | "contractor",
-  "is_confirmation": true | false
+  "jobs": [
+    {
+      "summary": "one short line describing this job",
+      "contractor": "sending/allocating company name or null",
+      "job_ref": "the sender's job reference for THIS job or null",
+      "homeowner": "homeowner full name or null",
+      "phone": "homeowner phone or null",
+      "address": "full postal address of the property or null",
+      "eircode": "Irish eircode or null",
+      "job_type": "attic" | "walls" | "both" | "attic_storage" | "new_build" | null,
+      "sqm": number or null,
+      "house_count": number,
+      "attic_sqm": number or null,
+      "walls_sqm": number or null,
+      "confirm_with": "homeowner" | "contractor",
+      "needs_attention": true | false,
+      "attention_reason": "short reason or null",
+      "source_row": "the original spreadsheet row / where this came from, or null"
+    }
+  ],
+  "queries": [
+    { "summary": "one short line", "job_ref": "related job ref or null", "is_confirmation": true | false }
+  ]
 }
 
 Rules:
-- is_job is true ONLY when the email allocates a NEW job. Chasers, follow-ups, questions, and replies about EXISTING jobs are NOT jobs (is_job false) — file them as queries.
-- job_type: "both" means attic + cavity walls; "new_build" for new-build sites; "attic_storage" for attic jobs that keep a floored storage area. Choose null if unclear.
-- house_count: some allocations cover MULTIPLE houses/units at once. Set house_count to how many houses are covered (default 1 if not stated). A whole estate or "10 units" means house_count = 10.
-- attic_sqm / walls_sqm: the CUMULATIVE area in square metres across ALL the houses for that element (attic and cavity walls respectively). If only a single combined figure is given, put it under the element the job_type implies (attic for attic/attic_storage/new_build, walls for walls) and leave the other null. For "both", split if possible, otherwise estimate each.
-- sqm: the primary/total area figure in square metres (roughly attic_sqm + walls_sqm), for reference. Use null if unknown.
-- confirm_with: suggest "contractor" for new_build jobs or when there is no homeowner contact; otherwise "homeowner".
-- is_confirmation: true only when the email is someone confirming that a proposed date/appointment works (e.g. "that date suits", "yes go ahead"). Otherwise false.
-- Do NOT invent coordinates. Do NOT output anything except the JSON object.`;
+- One job per property/allocation. A spreadsheet with 12 rows of addresses = 12 job objects. A plain single-job email = an array of ONE job. If there are no jobs, "jobs" is [].
+- SPREADSHEET COLUMN MAPPING: column headings vary wildly between contractors ("Address"/"Site"/"Property", "Ref"/"Job No"/"Order", "Attic m2"/"Roof"/"Loft area", "Walls"/"Cavity", "Client"/"Customer"/"Homeowner", "Tel"/"Phone/"Mobile", "Eircode"/"Postcode"). Map each column onto the fields above intelligently, per row. Ignore purely administrative columns.
+- SHARED CONTEXT: use the email body for details common to all rows (e.g. the contractor/company name, a job-type that applies to the whole sheet) when a row doesn't state it itself.
+- house_count: usually 1. A row/email covering an estate or "10 units" sets house_count to that count.
+- attic_sqm / walls_sqm: CUMULATIVE m² across the houses for that element. If only one combined figure is given, put it under the element implied by job_type and leave the other null. For "both", split if possible else estimate.
+- sqm: the primary/total m² figure (roughly attic_sqm + walls_sqm), else null.
+- confirm_with: "contractor" for new_build or when there is no homeowner contact; otherwise "homeowner".
+- needs_attention: set true when a row is missing critical data (NO address AND NO eircode), or the data is ambiguous/garbled and a human should look. Put a short attention_reason. NEVER drop such a row — include it with needs_attention true.
+- source_row: for spreadsheet/PDF-derived jobs, copy the original row text (or a compact version) so the reviewer can trace it. Null for a single body-only job.
+- queries: non-job messages only — questions, chasers, replies about EXISTING jobs. is_confirmation is true only for "that date suits / yes go ahead" style replies. Set job_ref if the message references an existing job.
+- Do NOT invent coordinates or data. Output ONLY the JSON object.`;
 
-export async function extractEmail(text: string): Promise<ExtractionJson> {
+export async function extractBatch(input: {
+  bodyText: string;
+  sheetText: string;
+  pdfDocuments: { name: string; base64: string }[];
+}): Promise<ExtractionBatch> {
   const client = new Anthropic({ apiKey: env.anthropicApiKey });
+
+  const textParts = [`EMAIL BODY:\n${input.bodyText || "(empty body)"}`];
+  if (input.sheetText.trim()) {
+    textParts.push(
+      `SPREADSHEET DATA (parsed from attachments — headings are the contractor's own):\n${input.sheetText}`,
+    );
+  }
+  if (input.pdfDocuments.length > 0) {
+    textParts.push(
+      `There ${input.pdfDocuments.length === 1 ? "is 1 PDF attachment" : `are ${input.pdfDocuments.length} PDF attachments`} included above as document input(s); extract any jobs from them too.`,
+    );
+  }
+
+  const content: Anthropic.ContentBlockParam[] = [
+    ...input.pdfDocuments.map(
+      (pdf): Anthropic.ContentBlockParam => ({
+        type: "document",
+        source: {
+          type: "base64",
+          media_type: "application/pdf",
+          data: pdf.base64,
+        },
+        title: pdf.name,
+      }),
+    ),
+    { type: "text", text: textParts.join("\n\n") },
+  ];
 
   const msg = await client.messages.create({
     model: MODEL,
-    max_tokens: 1024,
-    system: SYSTEM,
-    messages: [{ role: "user", content: `EMAIL:\n${text}` }],
+    max_tokens: 8192,
+    system: EXTRACT_SYSTEM,
+    messages: [{ role: "user", content }],
   });
 
   const raw = msg.content
@@ -73,32 +99,70 @@ export async function extractEmail(text: string): Promise<ExtractionJson> {
     .join("")
     .trim();
 
-  let parsed: Partial<ExtractionJson>;
+  let parsed: Record<string, unknown>;
   try {
-    parsed = parseJsonLoose(raw) as unknown as Partial<ExtractionJson>;
+    parsed = parseJsonLoose(raw);
   } catch {
     throw new Error(
-      "The AI reply wasn't valid JSON. Please try extracting again.",
+      "The AI reply wasn't valid JSON. Please try reading this email again.",
     );
   }
 
-  // Normalise into a fully-shaped object with safe fallbacks.
+  const rawJobs = Array.isArray(parsed.jobs) ? parsed.jobs : [];
+  const rawQueries = Array.isArray(parsed.queries) ? parsed.queries : [];
+
+  const jobs = rawJobs
+    .map((j) => normaliseJob(j as Record<string, unknown>))
+    .filter((j): j is ExtractedJob => j !== null);
+  const queries = rawQueries
+    .map((q) => normaliseQuery(q as Record<string, unknown>))
+    .filter((q): q is ExtractedQuery => q !== null);
+
+  return { jobs, queries };
+}
+
+function normaliseJob(rec: Record<string, unknown>): ExtractedJob | null {
+  if (!rec || typeof rec !== "object") return null;
+  const address = strOrNull(rec.address);
+  const eircode = strOrNull(rec.eircode);
+
+  // Belt-and-braces: even if the model forgets, a row with no address AND no
+  // eircode is always flagged rather than silently accepted.
+  let needsAttention = Boolean(rec.needs_attention);
+  let attentionReason = strOrNull(rec.attention_reason);
+  if (!address && !eircode) {
+    needsAttention = true;
+    attentionReason = attentionReason ?? "No address or eircode — can't locate the job.";
+  }
+
   return {
-    is_job: Boolean(parsed.is_job),
-    summary: strOrNull(parsed.summary),
-    contractor: strOrNull(parsed.contractor),
-    job_ref: strOrNull(parsed.job_ref),
-    homeowner: strOrNull(parsed.homeowner),
-    phone: strOrNull(parsed.phone),
-    address: strOrNull(parsed.address),
-    eircode: strOrNull(parsed.eircode),
-    job_type: normaliseType(parsed.job_type),
-    sqm: numOrNull(parsed.sqm),
-    house_count: houseCountOrOne(parsed.house_count),
-    attic_sqm: numOrNull(parsed.attic_sqm),
-    walls_sqm: numOrNull(parsed.walls_sqm),
-    confirm_with: parsed.confirm_with === "contractor" ? "contractor" : "homeowner",
-    is_confirmation: Boolean(parsed.is_confirmation),
+    summary: strOrNull(rec.summary),
+    contractor: strOrNull(rec.contractor),
+    job_ref: strOrNull(rec.job_ref),
+    homeowner: strOrNull(rec.homeowner),
+    phone: strOrNull(rec.phone),
+    address,
+    eircode,
+    job_type: normaliseType(rec.job_type),
+    sqm: numOrNull(rec.sqm),
+    house_count: houseCountOrOne(rec.house_count),
+    attic_sqm: numOrNull(rec.attic_sqm),
+    walls_sqm: numOrNull(rec.walls_sqm),
+    confirm_with: rec.confirm_with === "contractor" ? "contractor" : "homeowner",
+    needs_attention: needsAttention,
+    attention_reason: attentionReason,
+    source_row: strOrNull(rec.source_row),
+  };
+}
+
+function normaliseQuery(rec: Record<string, unknown>): ExtractedQuery | null {
+  if (!rec || typeof rec !== "object") return null;
+  const summary = strOrNull(rec.summary);
+  if (!summary) return null;
+  return {
+    summary,
+    job_ref: strOrNull(rec.job_ref),
+    is_confirmation: Boolean(rec.is_confirmation),
   };
 }
 
@@ -117,6 +181,7 @@ export type PlanAssignment = {
 export type PlanResult = {
   reply: string;
   assignments: PlanAssignment[];
+  suggested_rule: string | null;
 };
 
 const PLAN_SYSTEM = `You are the scheduling assistant for Thermowise Insulations, an attic and cavity-wall insulation contractor based in Birr, Co. Offaly, Ireland, working across the midlands.
@@ -135,17 +200,32 @@ Hard rules:
 - If there is more than one active crew, assign a crew_id to each job; jobs of type "walls" or "both" may only go to a crew where can_pump_walls is true. With a single crew, use that crew's id.
 - Only include a job in "assignments" if you are actually scheduling/moving it.
 
+Standing rules: the owner may set STANDING PREFERENCES (listed at the end of these instructions). You MUST respect every active standing rule — they take precedence over the generic heuristics above. The ONLY things that override a standing rule are: priority_flag jobs going soonest, and NEVER moving a "confirmed" job.
+
+Rule capture: also decide whether the user's latest message states a DURABLE preference worth remembering for the future, versus a one-off instruction.
+- Durable (set "suggested_rule" to a concise plain-English rule): e.g. "never book Fridays after 2pm", "always keep Mondays for walls jobs", "leave 30 minutes between town jobs".
+- One-off (set "suggested_rule" to null): e.g. "put the Nenagh job on Thursday", "plan next week", general questions.
+Do NOT suggest a rule that merely repeats one already listed in the standing rules.
+
 Respond with ONLY valid JSON — no markdown fences, no preamble:
-{"reply": "short, friendly, plain-text explanation of the plan mentioning towns and days", "assignments": [{"id": "job uuid", "date": "YYYY-MM-DD", "crew_id": "crew uuid or null"}]}
-"assignments" may be an empty array if the user is only asking a question.`;
+{"reply": "short, friendly, plain-text explanation of the plan mentioning towns and days", "assignments": [{"id": "job uuid", "date": "YYYY-MM-DD", "crew_id": "crew uuid or null"}], "suggested_rule": "a durable preference to remember, or null"}
+"assignments" may be an empty array if the user is only asking a question. "suggested_rule" is null unless the message clearly contains a durable preference.`;
 
 export async function planSchedule(
   contextJson: string,
   history: ChatMessage[],
   todayISO: string,
   weekday: string,
+  standingRules: string[] = [],
 ): Promise<PlanResult> {
   const client = new Anthropic({ apiKey: env.anthropicApiKey });
+
+  const rulesBlock =
+    standingRules.length > 0
+      ? `\n\nOWNER STANDING RULES (active preferences — MUST be respected; they take precedence over the generic heuristics above, but priority_flag and never-moving-confirmed-jobs still override everything):\n${standingRules
+          .map((r, i) => `${i + 1}. ${r}`)
+          .join("\n")}`
+      : `\n\nOWNER STANDING RULES: none set.`;
 
   const priorTurns = history.slice(0, -1);
   const latest = history[history.length - 1];
@@ -159,7 +239,7 @@ USER REQUEST: ${latest?.content ?? ""}`;
   const msg = await client.messages.create({
     model: MODEL,
     max_tokens: 4096,
-    system: PLAN_SYSTEM,
+    system: PLAN_SYSTEM + rulesBlock,
     messages: [...priorTurns, { role: "user", content: userContent }],
   });
 
@@ -198,6 +278,7 @@ USER REQUEST: ${latest?.content ?? ""}`;
     reply:
       typeof parsed.reply === "string" ? parsed.reply : "Here's a suggestion.",
     assignments,
+    suggested_rule: strOrNull(parsed.suggested_rule),
   };
 }
 

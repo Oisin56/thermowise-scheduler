@@ -10,17 +10,25 @@ export function MapClient({
   settings,
   crews,
   aiReady,
+  plannerHistory = [],
+  activeRuleCount = 0,
 }: {
   jobs: Job[];
   settings: Settings;
   crews: Crew[];
   aiReady: boolean;
+  plannerHistory?: { role: "user" | "assistant"; content: string }[];
+  activeRuleCount?: number;
 }) {
   return (
     <JobPanelProvider jobs={jobs} crews={crews} settings={settings}>
       <div className="map-grid">
         <MapView jobs={jobs} settings={settings} crews={crews} />
-        <PlanningChat aiReady={aiReady} />
+        <PlanningChat
+          aiReady={aiReady}
+          initialMessages={plannerHistory}
+          activeRuleCount={activeRuleCount}
+        />
       </div>
     </JobPanelProvider>
   );

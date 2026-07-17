@@ -1,5 +1,13 @@
 import { createClient } from "@/lib/supabase/server";
-import type { Crew, Job, JobEvent, Query, Settings } from "@/lib/types";
+import type {
+  Crew,
+  Job,
+  JobEvent,
+  PlannerMessage,
+  PlannerRule,
+  Query,
+  Settings,
+} from "@/lib/types";
 
 // All reads go through the request-scoped server client, so RLS applies and
 // only a logged-in user sees anything.
@@ -66,6 +74,48 @@ export async function getCrews(): Promise<Crew[]> {
     .order("name", { ascending: true });
   if (error) throw new Error(error.message);
   return (data ?? []) as Crew[];
+}
+
+// ---------------------------------------------------------------------------
+// Planner memory (migration 004). All reads tolerate a missing table (return
+// empty) so the app keeps working if the migration hasn't been run yet.
+// ---------------------------------------------------------------------------
+
+/** Every planner rule (active and inactive) — for the Settings manager. */
+export async function getPlannerRules(): Promise<PlannerRule[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("planner_rules")
+    .select("*")
+    .order("created_at", { ascending: true });
+  if (error) return [];
+  return (data ?? []) as PlannerRule[];
+}
+
+/** Just the active rules — injected into planning calls. */
+export async function getActivePlannerRules(): Promise<PlannerRule[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("planner_rules")
+    .select("*")
+    .eq("active", true)
+    .order("created_at", { ascending: true });
+  if (error) return [];
+  return (data ?? []) as PlannerRule[];
+}
+
+/** Most recent chat messages (oldest-first) for planner continuity. */
+export async function getRecentPlannerMessages(
+  limit = 20,
+): Promise<PlannerMessage[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("planner_messages")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) return [];
+  return ((data ?? []) as PlannerMessage[]).reverse();
 }
 
 /** Inbox badge count: unapproved drafts + unresolved queries. */

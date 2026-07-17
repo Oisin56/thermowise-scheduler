@@ -72,16 +72,21 @@ This creates the tables the app needs.
 5. Click **Run** (bottom right). You should see **Success. No rows returned**.
 6. Now run the remaining migrations the same way, in order: **New query**, open
    `supabase/migrations/002_multihouse.sql`, copy all, paste, **Run**; then do
-   the same with `supabase/migrations/003_processed_emails.sql`.
+   the same with `supabase/migrations/003_processed_emails.sql`,
+   `supabase/migrations/004_planner_memory.sql`, and
+   `supabase/migrations/005_batch_ingest.sql`.
    (Always run any new `supabase/migrations/*.sql` files in number order.)
 
 That's it — the tables, a default settings row, and "Crew 1" now exist.
 
 > **Already set up from before?** Just run the new files
-> `supabase/migrations/002_multihouse.sql` and
-> `supabase/migrations/003_processed_emails.sql` (step 6) — they add the
-> multi-house columns and the email de-duplication table without disturbing your
-> existing data.
+> `supabase/migrations/002_multihouse.sql`,
+> `supabase/migrations/003_processed_emails.sql`,
+> `supabase/migrations/004_planner_memory.sql`, and
+> `supabase/migrations/005_batch_ingest.sql` (step 6) — they add the
+> multi-house columns, the email de-duplication table, the planner memory
+> tables (standing rules + chat history), and the batch-ingestion columns
+> (for emails carrying many jobs at once) without disturbing your existing data.
 
 > If you ever need to change the database structure, don't edit it by hand in
 > the dashboard — a developer adds a new file in `supabase/migrations/` instead.

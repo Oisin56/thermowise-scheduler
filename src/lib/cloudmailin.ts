@@ -32,6 +32,17 @@ export type CloudMailinPayload = {
   attachments?: CloudMailinAttachment[] | null;
 };
 
+// A normalised attachment with its inline content decoded-ready. Structurally
+// matches `InboundAttachment` in @/lib/attachments (kept separate so this
+// module stays free of the server-only xlsx dependency).
+export type ParsedAttachment = {
+  name: string;
+  contentType: string;
+  size: number | null;
+  base64: string | null;
+  url: string | null;
+};
+
 export type ParsedEmail = {
   from: string;
   subject: string;
@@ -43,6 +54,8 @@ export type ParsedEmail = {
   dedupeKey: string;
   attachmentNames: string[];
   hasPdf: boolean;
+  /** Full attachments (with inline base64) for the attachment pipeline. */
+  attachments: ParsedAttachment[];
 };
 
 // Headers may be a string or (for repeated headers) an array; take the first
@@ -85,25 +98,30 @@ export function parseCloudMailinEmail(payload: CloudMailinPayload): ParsedEmail 
   const bodyText =
     plain || replyPlain || (html ? stripHtml(html) : "") || "(empty email)";
 
-  // Attachments: we don't extract PDFs yet, we just note their presence so the
-  // owner knows to open the original email.
-  const attachments = Array.isArray(payload.attachments)
+  // Attachments: normalise into a tidy shape (with inline base64) for the
+  // attachment pipeline, and note their names on the stored text.
+  const rawAttachments = Array.isArray(payload.attachments)
     ? payload.attachments
     : [];
+  const attachments: ParsedAttachment[] = rawAttachments.map((a) => ({
+    name: a?.file_name?.trim() || "attachment",
+    contentType: (a?.content_type ?? "").trim(),
+    size: typeof a?.size === "number" ? a.size : null,
+    base64: a?.content ?? null,
+    url: a?.url ?? null,
+  }));
   const attachmentNames = attachments
-    .map((a) => a?.file_name?.trim())
-    .filter((n): n is string => Boolean(n));
+    .map((a) => a.name)
+    .filter((n) => n && n !== "attachment");
   const hasPdf = attachments.some(
     (a) =>
-      (a?.content_type ?? "").toLowerCase().includes("pdf") ||
-      (a?.file_name ?? "").toLowerCase().endsWith(".pdf"),
+      a.contentType.toLowerCase().includes("pdf") ||
+      a.name.toLowerCase().endsWith(".pdf"),
   );
 
   let text = `From: ${from}\nSubject: ${subject}\n\n${bodyText}`.trim();
   if (attachmentNames.length > 0) {
-    text += `\n\n[Attachments (not yet auto-read${
-      hasPdf ? ", includes a PDF" : ""
-    }): ${attachmentNames.join(", ")}]`;
+    text += `\n\n[Attachments: ${attachmentNames.join(", ")}]`;
   }
 
   // Prefer Message-ID; else a content hash so retries of a message with no
@@ -123,5 +141,6 @@ export function parseCloudMailinEmail(payload: CloudMailinPayload): ParsedEmail 
     dedupeKey,
     attachmentNames,
     hasPdf,
+    attachments,
   };
 }

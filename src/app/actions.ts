@@ -83,6 +83,74 @@ export async function discardDraft(jobId: string) {
   revalidateAll();
 }
 
+// Approve every CLEAN draft in a batch — skips rows flagged needs_attention or
+// already in the system (duplicate_of). Each approved row is geocoded as usual.
+export async function approveBatch(
+  batchId: string,
+): Promise<{ approved: number; skipped: number }> {
+  const supabase = await createClient();
+  const { data: rows, error } = await supabase
+    .from("jobs")
+    .select("*")
+    .eq("batch_id", batchId)
+    .eq("status", "received");
+  if (error) throw new Error(error.message);
+
+  const settings = await getSettings();
+  let approved = 0;
+  let skipped = 0;
+
+  for (const job of rows ?? []) {
+    if (job.duplicate_of || job.needs_attention) {
+      skipped += 1;
+      continue;
+    }
+    const geo = await geocode(job.address_text, job.eircode);
+    const est = job.est_hours ?? estimateHours(job, settings);
+    const { error: upErr } = await supabase
+      .from("jobs")
+      .update({
+        status: "approved",
+        lat: geo?.lat ?? job.lat,
+        lng: geo?.lng ?? job.lng,
+        est_hours: est,
+      })
+      .eq("id", job.id);
+    if (upErr) continue;
+    await logEvent(
+      job.id,
+      "status_change",
+      geo
+        ? "Approved from a batch and geocoded."
+        : "Approved from a batch (couldn't geocode — drop the pin on the map).",
+    );
+    approved += 1;
+  }
+
+  revalidateAll();
+  return { approved, skipped };
+}
+
+// Discard all remaining drafts in a batch (already-approved rows are left).
+export async function discardBatch(
+  batchId: string,
+): Promise<{ discarded: number }> {
+  const supabase = await createClient();
+  const { data: rows } = await supabase
+    .from("jobs")
+    .select("id")
+    .eq("batch_id", batchId)
+    .eq("status", "received");
+  const ids = (rows ?? []).map((r) => r.id);
+  if (ids.length === 0) return { discarded: 0 };
+
+  await supabase.from("job_events").delete().in("job_id", ids);
+  const { error } = await supabase.from("jobs").delete().in("id", ids);
+  if (error) throw new Error(error.message);
+  revalidateAll();
+  return { discarded: ids.length };
+}
+
 export async function resolveQuery(queryId: string) {
   const supabase = await createClient();
   const { error } = await supabase
@@ -430,6 +498,67 @@ export async function addCrew(formData: FormData) {
   });
   if (error) throw new Error(error.message);
   revalidatePath("/settings");
+}
+
+// ---------------------------------------------------------------------------
+// Planner rules (standing preferences, migration 004)
+// ---------------------------------------------------------------------------
+
+function revalidatePlanner() {
+  revalidatePath("/settings");
+  revalidatePath("/map");
+}
+
+export async function addPlannerRule(formData: FormData) {
+  const rule_text = str(formData, "rule_text");
+  if (!rule_text) throw new Error("Type a rule first.");
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("planner_rules")
+    .insert({ rule_text, source: "manual", active: true });
+  if (error) throw new Error(error.message);
+  revalidatePlanner();
+}
+
+// Called from the planner chat when the owner accepts a captured preference.
+export async function saveRuleFromChat(text: string): Promise<void> {
+  const rule_text = text.trim();
+  if (!rule_text) throw new Error("Empty rule.");
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("planner_rules")
+    .insert({ rule_text, source: "from_chat", active: true });
+  if (error) throw new Error(error.message);
+  revalidatePlanner();
+}
+
+export async function updatePlannerRule(id: string, text: string) {
+  const rule_text = text.trim();
+  if (!rule_text) throw new Error("Rule can't be empty.");
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("planner_rules")
+    .update({ rule_text })
+    .eq("id", id);
+  if (error) throw new Error(error.message);
+  revalidatePlanner();
+}
+
+export async function togglePlannerRule(id: string, active: boolean) {
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("planner_rules")
+    .update({ active })
+    .eq("id", id);
+  if (error) throw new Error(error.message);
+  revalidatePlanner();
+}
+
+export async function deletePlannerRule(id: string) {
+  const supabase = await createClient();
+  const { error } = await supabase.from("planner_rules").delete().eq("id", id);
+  if (error) throw new Error(error.message);
+  revalidatePlanner();
 }
 
 // ---------------------------------------------------------------------------

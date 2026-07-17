@@ -8,8 +8,9 @@ import {
   serviceRoleConfigured,
   supabaseConfigured,
 } from "@/lib/env";
-import { fileRawQuery, ingestEmail } from "@/lib/ingest";
+import { fileRawQuery, ingestInbound } from "@/lib/ingest";
 import { parseCloudMailinEmail, type CloudMailinPayload } from "@/lib/cloudmailin";
+import { hasGoogleSheetsLink, processAttachments } from "@/lib/attachments";
 
 // CloudMailin inbound webhook. CloudMailin receives email at our address and
 // POSTs it here as "JSON (Normalized)": a body of { envelope, headers, plain,
@@ -66,7 +67,8 @@ export async function POST(request: Request) {
   }
 
   // Pull the interesting bits out (defensive parsing lives in @/lib/cloudmailin).
-  const { subject, text, dedupeKey } = parseCloudMailinEmail(payload);
+  const { subject, text, bodyText, dedupeKey, attachments } =
+    parseCloudMailinEmail(payload);
 
   const supabase = createAdminClient();
 
@@ -103,7 +105,18 @@ export async function POST(request: Request) {
   // nothing is ever lost.
   after(async () => {
     try {
-      await ingestEmail(supabase, text);
+      // Parse attachments outside the try's AI call so a bad file can't crash
+      // the webhook (processAttachments never throws; it flags instead).
+      const processed = processAttachments(attachments);
+      await ingestInbound(supabase, {
+        storedText: text,
+        bodyText,
+        sheetText: processed.sheetText,
+        pdfDocuments: processed.pdfDocuments,
+        sourceName: processed.sourceNames.join(", ") || null,
+        readErrorNames: processed.readErrorNames,
+        hasGoogleSheetsLink: hasGoogleSheetsLink(bodyText),
+      });
     } catch (e) {
       await fileRawQuery(
         supabase,

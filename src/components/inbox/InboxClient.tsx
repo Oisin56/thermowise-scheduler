@@ -1,24 +1,49 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import type { Job, Query } from "@/lib/types";
 import { typeLabel, sizeSummary, townLabel, ageDays } from "@/lib/jobs";
 import { fmtDateTime } from "@/lib/format";
 import { AgeChip, NewBuildBadge } from "@/components/Chips";
 import { ManualJobForm } from "@/components/inbox/ManualJobForm";
 import {
+  approveBatch,
   approveDraft,
   clearQueryArchive,
   confirmFromQuery,
+  discardBatch,
   discardDraft,
   resolveQuery,
 } from "@/app/actions";
 
 type Tab = "jobs" | "queries" | "archive";
 type Selection =
-  | { kind: "job"; job: Job }
-  | { kind: "query"; query: Query }
+  | { kind: "job"; id: string }
+  | { kind: "query"; id: string }
+  | { kind: "batch"; batchId: string }
   | null;
+
+type Batch = { batchId: string; source: string | null; jobs: Job[] };
+
+// Group multi-job emails by their shared batch_id, preserving arrival order.
+function groupBatches(drafts: Job[]): Batch[] {
+  const map = new Map<string, Batch>();
+  for (const j of drafts) {
+    if (!j.batch_id) continue;
+    const existing = map.get(j.batch_id);
+    if (existing) existing.jobs.push(j);
+    else map.set(j.batch_id, { batchId: j.batch_id, source: j.batch_source, jobs: [j] });
+  }
+  return [...map.values()];
+}
+
+function batchContractor(jobs: Job[]): string {
+  return jobs.find((j) => j.contractor)?.contractor ?? "Unknown contractor";
+}
+
+function cleanRows(jobs: Job[]): Job[] {
+  return jobs.filter((j) => !j.duplicate_of && !j.needs_attention);
+}
 
 const MONO_COLORS = [
   "#207034",
@@ -66,12 +91,33 @@ export function InboxClient({
   const openQueries = useMemo(() => queries.filter((q) => !q.resolved), [queries]);
   const archived = useMemo(() => queries.filter((q) => q.resolved), [queries]);
 
+  const singleDrafts = useMemo(() => drafts.filter((d) => !d.batch_id), [drafts]);
+  const batches = useMemo(() => groupBatches(drafts), [drafts]);
+
   const [tab, setTab] = useState<Tab>(drafts.length === 0 && openQueries.length > 0 ? "queries" : "jobs");
   const [selected, setSelected] = useState<Selection>(null);
   const [manualOpen, setManualOpen] = useState(false);
 
   const [isPending, startTransition] = useTransition();
   const [actionErr, setActionErr] = useState<string | null>(null);
+
+  // Resolve the current selection against the latest props, so the open modal
+  // stays live as rows are approved/discarded underneath it.
+  const selectedJob =
+    selected?.kind === "job" ? drafts.find((d) => d.id === selected.id) ?? null : null;
+  const selectedQuery =
+    selected?.kind === "query" ? queries.find((q) => q.id === selected.id) ?? null : null;
+  const selectedBatch =
+    selected?.kind === "batch"
+      ? batches.find((b) => b.batchId === selected.batchId) ?? null
+      : null;
+
+  // Close the modal automatically once its subject is gone.
+  useEffect(() => {
+    if (selected?.kind === "job" && !selectedJob) setSelected(null);
+    if (selected?.kind === "query" && !selectedQuery) setSelected(null);
+    if (selected?.kind === "batch" && !selectedBatch) setSelected(null);
+  }, [selected, selectedJob, selectedQuery, selectedBatch]);
 
   const oldest = useMemo(() => {
     const pool = [...drafts, ...openQueries.map((q) => ({ received_at: q.received_at }))];
@@ -153,11 +199,18 @@ export function InboxClient({
           />
         ) : (
           <div className="review-list">
-            {drafts.map((job) => (
+            {batches.map((batch) => (
+              <BatchReviewCard
+                key={batch.batchId}
+                batch={batch}
+                onClick={() => setSelected({ kind: "batch", batchId: batch.batchId })}
+              />
+            ))}
+            {singleDrafts.map((job) => (
               <JobReviewCard
                 key={job.id}
                 job={job}
-                onClick={() => setSelected({ kind: "job", job })}
+                onClick={() => setSelected({ kind: "job", id: job.id })}
               />
             ))}
           </div>
@@ -176,7 +229,7 @@ export function InboxClient({
               <QueryReviewCard
                 key={q.id}
                 query={q}
-                onClick={() => setSelected({ kind: "query", query: q })}
+                onClick={() => setSelected({ kind: "query", id: q.id })}
               />
             ))}
           </div>
@@ -195,38 +248,51 @@ export function InboxClient({
               <QueryReviewCard
                 key={q.id}
                 query={q}
-                onClick={() => setSelected({ kind: "query", query: q })}
+                onClick={() => setSelected({ kind: "query", id: q.id })}
               />
             ))}
           </div>
         </>
       )}
 
-      {selected?.kind === "job" && (
+      {selectedJob && (
         <JobReviewModal
-          job={selected.job}
+          job={selectedJob}
           pending={isPending}
           error={actionErr}
           onClose={() => setSelected(null)}
-          onApprove={() => run(() => approveDraft(selected.job.id))}
-          onDiscard={() => run(() => discardDraft(selected.job.id))}
+          onApprove={() => run(() => approveDraft(selectedJob.id))}
+          onDiscard={() => run(() => discardDraft(selectedJob.id))}
         />
       )}
 
-      {selected?.kind === "query" && (
-        <QueryReviewModal
-          query={selected.query}
+      {selectedBatch && (
+        <BatchReviewModal
+          batch={selectedBatch}
           pending={isPending}
           error={actionErr}
           onClose={() => setSelected(null)}
-          onResolve={() => run(() => resolveQuery(selected.query.id))}
+          onApproveRow={(id) => run(() => approveDraft(id), false)}
+          onDiscardRow={(id) => run(() => discardDraft(id), false)}
+          onApproveAll={() => run(() => approveBatch(selectedBatch.batchId), false)}
+          onDiscardAll={() => run(() => discardBatch(selectedBatch.batchId))}
+        />
+      )}
+
+      {selectedQuery && (
+        <QueryReviewModal
+          query={selectedQuery}
+          pending={isPending}
+          error={actionErr}
+          onClose={() => setSelected(null)}
+          onResolve={() => run(() => resolveQuery(selectedQuery.id))}
           onConfirm={
-            selected.query.related_job_id
+            selectedQuery.related_job_id
               ? () =>
                   run(() =>
                     confirmFromQuery(
-                      selected.query.id,
-                      selected.query.related_job_id as string,
+                      selectedQuery.id,
+                      selectedQuery.related_job_id as string,
                     ),
                   )
               : undefined
@@ -310,6 +376,169 @@ function QueryReviewCard({
         </span>
       </div>
     </button>
+  );
+}
+
+function RowFlags({ job }: { job: Job }) {
+  return (
+    <>
+      {job.duplicate_of && (
+        <span className="chip flag-dup" title="Contractor + reference already in the system">
+          Already in system
+        </span>
+      )}
+      {job.needs_attention && (
+        <span
+          className="chip flag-attn"
+          title={job.attention_reason ?? "Needs a closer look"}
+        >
+          Needs attention
+        </span>
+      )}
+    </>
+  );
+}
+
+function BatchReviewCard({
+  batch,
+  onClick,
+}: {
+  batch: Batch;
+  onClick: () => void;
+}) {
+  const contractor = batchContractor(batch.jobs);
+  const { text, color } = monogram(contractor);
+  const attn = batch.jobs.filter((j) => j.needs_attention).length;
+  const dup = batch.jobs.filter((j) => j.duplicate_of).length;
+  const clean = cleanRows(batch.jobs).length;
+  return (
+    <button className="review-card" onClick={onClick}>
+      <span className="mono" style={{ background: color }}>
+        {text}
+      </span>
+      <div className="rc-main">
+        <div className="rc-title">
+          {batch.jobs.length} jobs from {contractor}
+          <span className="chip batch-chip">batch</span>
+        </div>
+        <div className="rc-sub">
+          {batch.source ? `Attachment: ${batch.source}` : "Multiple jobs in one email"}
+        </div>
+        <div className="rc-meta">
+          {clean} ready
+          {attn > 0 ? ` · ${attn} need attention` : ""}
+          {dup > 0 ? ` · ${dup} already in system` : ""}
+        </div>
+      </div>
+      <div className="rc-side">
+        <span className="rc-chevron" aria-hidden>
+          ›
+        </span>
+      </div>
+    </button>
+  );
+}
+
+function BatchReviewModal({
+  batch,
+  pending,
+  error,
+  onClose,
+  onApproveRow,
+  onDiscardRow,
+  onApproveAll,
+  onDiscardAll,
+}: {
+  batch: Batch;
+  pending: boolean;
+  error: string | null;
+  onClose: () => void;
+  onApproveRow: (id: string) => void;
+  onDiscardRow: (id: string) => void;
+  onApproveAll: () => void;
+  onDiscardAll: () => void;
+}) {
+  const contractor = batchContractor(batch.jobs);
+  const cleanCount = cleanRows(batch.jobs).length;
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal modal-wide" onClick={(e) => e.stopPropagation()}>
+        <h3>
+          {batch.jobs.length} jobs from {contractor}
+        </h3>
+        <p className="sub" style={{ marginBottom: 12 }}>
+          {batch.source ? `From attachment: ${batch.source}` : "Multiple jobs in one email"}
+          {" · "}review each row, or approve every clean one.
+        </p>
+
+        <div className="batch-rows">
+          {batch.jobs.map((job) => {
+            const size = sizeSummary(job);
+            const blocked = Boolean(job.duplicate_of);
+            return (
+              <div key={job.id} className={`batch-row${job.needs_attention ? " attn" : ""}`}>
+                <div className="br-main">
+                  <div className="br-title">
+                    {townLabel(job)}
+                    {job.job_ref ? <span className="br-ref">ref {job.job_ref}</span> : null}
+                    <RowFlags job={job} />
+                  </div>
+                  <div className="br-meta">
+                    {typeLabel(job.job_type)}
+                    {size ? ` · ${size}` : ""}
+                    {job.needs_attention && job.attention_reason
+                      ? ` · ${job.attention_reason}`
+                      : ""}
+                  </div>
+                </div>
+                <div className="br-actions">
+                  <button
+                    className="btn btn-ghost br-btn"
+                    disabled={pending}
+                    onClick={() => onDiscardRow(job.id)}
+                  >
+                    Discard
+                  </button>
+                  <button
+                    className="btn btn-primary br-btn"
+                    disabled={pending}
+                    title={blocked ? "Already in the system — approve only if you're sure" : undefined}
+                    onClick={() => onApproveRow(job.id)}
+                  >
+                    Approve
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {error && <div className="error">{error}</div>}
+
+        <div className="modal-actions">
+          <button className="btn btn-ghost" onClick={onClose} disabled={pending}>
+            Close
+          </button>
+          <button className="btn btn-danger" onClick={onDiscardAll} disabled={pending}>
+            Discard batch
+          </button>
+          <button
+            className="btn btn-primary"
+            onClick={onApproveAll}
+            disabled={pending || cleanCount === 0}
+          >
+            {pending ? (
+              <>
+                <span className="spin" />
+                Working…
+              </>
+            ) : (
+              `Approve all clean rows (${cleanCount})`
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

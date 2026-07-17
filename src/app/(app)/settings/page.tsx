@@ -1,8 +1,9 @@
 import { supabaseConfigured, missingSupabaseKeys } from "@/lib/env";
-import { getCrews, getSettings } from "@/lib/data";
+import { getCrews, getPlannerRules, getSettings } from "@/lib/data";
 import { MissingKeysNotice } from "@/components/MissingKeysNotice";
 import { addCrew, updateSettings } from "@/app/actions";
 import { SaveButton } from "@/components/SaveButton";
+import { PlannerRules } from "@/components/settings/PlannerRules";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,11 @@ export default async function SettingsPage() {
     );
   }
 
-  const [settings, crews] = await Promise.all([getSettings(), getCrews()]);
+  const [settings, crews, plannerRules] = await Promise.all([
+    getSettings(),
+    getCrews(),
+    getPlannerRules(),
+  ]);
   const activeCrews = crews.filter((c) => c.active);
 
   return (
@@ -111,6 +116,8 @@ export default async function SettingsPage() {
           </div>
         </form>
       </div>
+
+      <PlannerRules rules={plannerRules} />
 
       <div className="card">
         <div className="section-title">Crews</div>
